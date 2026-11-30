@@ -584,9 +584,12 @@ applicate. Stato e prove in `docs/ANDROID_PORTING.md`.
   Greatnote non attiva), corretti con la 0.13.6. RUSTSEC-2026-0387
   (`crypto-bigint` 0.5.5, operazioni non a tempo costante) non ha una
   versione corretta raggiungibile: arriva da `age` attraverso `p256`, che
-  Greatnote non usa perché cifra solo con passphrase (scrypt). È l'unica
-  eccezione in `.cargo/audit.toml`, da togliere quando `age` aggiorna la
-  dipendenza. Restano
+  Greatnote non usa perché cifra solo con passphrase (scrypt). Lo stesso vale
+  per RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, errore di calcolo nel
+  backend AVX-512, corretto in 5.1.0): arriva da `age` attraverso
+  `x25519-dalek`, cioè dalle chiavi X25519 di age, che Greatnote non usa.
+  Sono le due eccezioni in `.cargo/audit.toml`, da togliere quando `age`
+  aggiorna le dipendenze. Restano
   avvisi non bloccanti su dipendenze di Tauri/GTK, D-Bus e `age`, elencati
   nella checklist.
 - **Ripristino con sincronizzazione attiva:** un backup più vecchio
