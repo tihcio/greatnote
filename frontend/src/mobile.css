@@ -868,10 +868,165 @@
   min-height: 44px;
 }
 
-/* Impostazioni: voci della navigazione come righe da 48px. */
-:root[data-platform="mobile"] .settings-nav-item {
+/* Impostazioni: elenco delle sezioni (icona, nome, freccia) e, toccando una
+   voce, la sezione a tutta pagina con "Indietro". Scorre solo la pagina:
+   l'intestazione resta in alto. */
+:root[data-platform="mobile"] .planner-dialog:has(.settings-mobile) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+:root[data-platform="mobile"] .settings-mobile {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 0 16px;
+  overscroll-behavior: contain;
+}
+
+:root[data-platform="mobile"] .settings-mobile-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 8px 16px 8px 6px;
+  background: var(--paper);
+}
+
+:root[data-platform="mobile"] .settings-mobile-header h2 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-platform="mobile"] .settings-mobile-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--ink);
+}
+
+:root[data-platform="mobile"] .settings-mobile-icon:active {
+  background: var(--hover);
+}
+
+:root[data-platform="mobile"] .settings-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 6px 0 10px;
+}
+
+:root[data-platform="mobile"] .settings-search input {
+  width: 100%;
   min-height: 48px;
+  padding: 0 48px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
   font-size: 16px;
+}
+
+:root[data-platform="mobile"] .settings-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+:root[data-platform="mobile"] .settings-search input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
+}
+
+:root[data-platform="mobile"] .settings-search .icon {
+  position: absolute;
+  right: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+:root[data-platform="mobile"] .settings-mobile-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-platform="mobile"] .settings-mobile-row {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  gap: 18px;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  padding: 0 4px;
+  border-radius: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+:root[data-platform="mobile"] .settings-mobile-row .icon {
+  color: var(--soft-ink);
+}
+
+:root[data-platform="mobile"] .settings-mobile-row .settings-mobile-chevron {
+  color: var(--muted);
+}
+
+/* Separatore sotto il nome, non sotto l'icona. */
+:root[data-platform="mobile"] .settings-mobile-list li:not(:last-child) .settings-mobile-row::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 46px;
+  border-bottom: 1px solid var(--line);
+  content: "";
+}
+
+:root[data-platform="mobile"] .settings-mobile-row:hover:not(:disabled),
+:root[data-platform="mobile"] .settings-mobile-row:active {
+  background: var(--hover);
+}
+
+:root[data-platform="mobile"] .settings-mobile-empty,
+:root[data-platform="mobile"] .settings-mobile-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+:root[data-platform="mobile"] .settings-mobile-empty {
+  padding: 24px 4px;
+  text-align: center;
+}
+
+:root[data-platform="mobile"] .settings-mobile .data-tab {
+  min-height: 44px;
+}
+
+:root[data-platform="mobile"] .settings-mobile .settings-content {
+  overflow: visible;
+  flex: none;
+  padding: 16px 0 8px;
 }
 
 /* Allegati sotto la nota: nome a tutta riga con il pulsante per rimuovere

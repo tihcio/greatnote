@@ -4,6 +4,16 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.20 — 2026-11-30
+
+### Modificato
+
+- Impostazioni su smartphone: le sezioni sono un elenco a tutta pagina con
+  icona, nome e freccia, e un campo per cercarle. Toccando una voce si apre
+  la sezione con il pulsante per tornare indietro; il tasto Indietro di
+  Android torna all'elenco e, dall'elenco, chiude le impostazioni. Le schede
+  di "Dati" hanno un'area di tocco di 44 px.
+
 ## 0.2.19 — 2026-11-30
 
 - **Avanzamento della sincronizzazione.** Mentre sincronizza, la barra

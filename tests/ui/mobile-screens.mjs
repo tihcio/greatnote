@@ -84,6 +84,8 @@ try {
   await openDrawer();
   await page.click(".sidebar-data-button");
   await shot("impostazioni");
+  await clickText(".settings-mobile-row", "Sincronizzazione");
+  await shot("impostazioni-sezione");
 } finally {
   await browser.close();
   await server.close();
