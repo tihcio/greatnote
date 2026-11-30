@@ -155,6 +155,11 @@ const messages = {
     syncStatusDropbox: "Sincronizzato con Dropbox",
     syncStatusFolder: "Sincronizzato con la cartella",
     syncStatusRunning: "Sincronizzazione in corso…",
+    syncProgressReading: (count: number) =>
+      count === 0 ? "Cerco modifiche dagli altri dispositivi…" : `Ricevo le modifiche: ${count} lotti`,
+    syncProgressApplying: (done: number, total: number) => `Applico le modifiche: ${done} di ${total}`,
+    syncProgressSending: (done: number, total: number) => `Invio le modifiche: ${done} di ${total}`,
+    syncProgressAttachments: (done: number, total: number) => `Scarico gli allegati: ${done} di ${total}`,
     syncStatusError: "Errore di sincronizzazione",
     syncStatusLast: (when: string) => `Ultima sincronizzazione: ${when}`,
     syncStatusNever: "Nessuna sincronizzazione ancora completata",
@@ -1726,6 +1731,11 @@ const messages = {
     syncStatusDropbox: "Synced with Dropbox",
     syncStatusFolder: "Synced with folder",
     syncStatusRunning: "Syncing…",
+    syncProgressReading: (count: number) =>
+      count === 0 ? "Looking for changes from other devices…" : `Receiving changes: ${count} batches`,
+    syncProgressApplying: (done: number, total: number) => `Applying changes: ${done} of ${total}`,
+    syncProgressSending: (done: number, total: number) => `Sending changes: ${done} of ${total}`,
+    syncProgressAttachments: (done: number, total: number) => `Downloading attachments: ${done} of ${total}`,
     syncStatusError: "Sync error",
     syncStatusLast: (when: string) => `Last sync: ${when}`,
     syncStatusNever: "No sync completed yet",

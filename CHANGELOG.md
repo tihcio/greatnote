@@ -4,6 +4,23 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.19 — 2026-11-30
+
+- **Avanzamento della sincronizzazione.** Mentre sincronizza, la barra
+  laterale e le impostazioni dicono a che punto è: ricezione delle
+  modifiche, applicazione («3 di 10»), invio e download degli allegati, con
+  una barra nelle impostazioni.
+- **La passphrase della sincronizzazione non viene più richiesta per
+  errore.** Se all'accesso al computer il portachiavi non è ancora pronto,
+  Greatnote riprova invece di chiedere la passphrase; una sincronizzazione
+  riuscita non cancella più la chiave salvata. Il registro dell'app riporta
+  il motivo degli errori di sincronizzazione.
+- **Le impostazioni si aggiornano da sole.** Dopo aver inserito la
+  passphrase (o scelto la cifratura) la finestra mostra subito la libreria
+  sbloccata e l'avanzamento, invece di restare ferma finché la
+  sincronizzazione non finisce; il registro delle attività del server MCP
+  si aggiorna mentre la sezione è aperta.
+
 ## 0.2.18 — 2026-11-27
 
 - **La trascrizione non rallenta più il computer.** Whisper usava quasi

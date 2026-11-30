@@ -16,7 +16,7 @@ use greatnote_core::{
     calendar_sync::oauth::{Pkce, TokenSet, random_state},
     storage::Database,
     sync::{
-        SyncReport, SyncSettings, SyncStatus, SyncTransport,
+        SyncProgress, SyncReport, SyncSettings, SyncStatus, SyncTransport,
         crypto::LibraryKey,
         dropbox::{DropboxAuth, DropboxStore, REDIRECT_PORT},
         folder::{SyncAccess, SyncStore},
@@ -29,6 +29,10 @@ use tauri_plugin_opener::OpenerExt;
 type CommandResult<T> = Result<T, String>;
 
 pub const SYNC_FINISHED_EVENT: &str = "sync-finished";
+/// Avanzamento della sincronizzazione in corso, per l'interfaccia.
+pub const SYNC_PROGRESS_EVENT: &str = "sync-progress";
+/// Intervallo minimo tra due eventi di avanzamento.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 const INTERVAL: Duration = Duration::from_secs(120);
 const FIRST_DELAY: Duration = Duration::from_secs(15);
 
@@ -50,6 +54,8 @@ pub struct SyncRunState {
     /// Chiave della libreria cifrata, letta dal portachiavi alla prima
     /// sincronizzazione.
     library_key: Mutex<Option<LibraryKey>>,
+    /// Ultimo avanzamento della sincronizzazione in corso.
+    progress: Mutex<Option<SyncProgress>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,6 +66,8 @@ pub struct SyncView {
     /// Questa versione include il collegamento a Dropbox.
     pub dropbox_available: bool,
     pub connecting: bool,
+    /// Avanzamento della sincronizzazione in corso.
+    pub progress: Option<SyncProgress>,
 }
 
 fn dropbox_app_key() -> Option<&'static str> {
@@ -123,25 +131,43 @@ fn dropbox_access_token(app: &AppHandle) -> CommandResult<String> {
     Ok(tokens.access_token)
 }
 
-/// Chiave della libreria cifrata: in memoria o dal portachiavi.
-fn saved_library_key(state: &SyncRunState) -> Option<LibraryKey> {
+/// Tentativi di lettura del portachiavi: all'accesso al computer l'app può
+/// partire prima che il servizio dei segreti sia pronto.
+const KEYRING_ATTEMPTS: u32 = 3;
+const KEYRING_RETRY: Duration = Duration::from_secs(2);
+
+/// Chiave della libreria cifrata: in memoria o dal portachiavi. Un errore
+/// del portachiavi (non pronto, bloccato) è distinto dall'assenza della
+/// chiave: nel primo caso non va chiesta la passphrase, si riprova.
+fn saved_library_key(state: &SyncRunState) -> Result<Option<LibraryKey>, String> {
     if let Ok(slot) = state.library_key.lock()
         && slot.is_some()
     {
-        return slot.clone();
+        return Ok(slot.clone());
     }
-    match crate::secrets::read(KEYRING_SERVICE, LIBRARY_KEY_USER) {
-        Ok(Some(text)) => {
-            let key = LibraryKey::from_hex(&text);
-            if let Ok(mut slot) = state.library_key.lock() {
-                slot.clone_from(&key);
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        match crate::secrets::read(KEYRING_SERVICE, LIBRARY_KEY_USER) {
+            Ok(Some(text)) => {
+                let key = LibraryKey::from_hex(&text);
+                if key.is_none() {
+                    tracing::warn!("chiave della sincronizzazione nel portachiavi non valida");
+                }
+                if let Ok(mut slot) = state.library_key.lock() {
+                    slot.clone_from(&key);
+                }
+                return Ok(key);
             }
-            key
-        }
-        Ok(None) => None,
-        Err(error) => {
-            tracing::warn!("chiave della sincronizzazione non letta dal portachiavi: {error}");
-            None
+            Ok(None) => return Ok(None),
+            Err(error) if attempt < KEYRING_ATTEMPTS => {
+                tracing::info!(attempt, "portachiavi non disponibile, riprovo: {error}");
+                thread::sleep(KEYRING_RETRY);
+            }
+            Err(error) => {
+                tracing::warn!("chiave della sincronizzazione non letta dal portachiavi: {error}");
+                return Err(keyring_error(error));
+            }
         }
     }
 }
@@ -186,6 +212,7 @@ fn view(app: &AppHandle) -> CommandResult<SyncView> {
             .lock()
             .map(|slot| slot.is_some())
             .unwrap_or(false),
+        progress: state.progress.lock().ok().and_then(|slot| *slot),
     })
 }
 
@@ -210,20 +237,55 @@ fn transport_store(app: &AppHandle) -> Result<Option<Box<dyn SyncStore>>, String
 fn sync_with_transport(app: &AppHandle, passphrase: Option<String>) -> Result<SyncReport, String> {
     let database = app.state::<Database>();
     let state = app.state::<SyncRunState>();
+    let saved = match saved_library_key(&state) {
+        Ok(key) => key,
+        // Portachiavi non pronto con una libreria cifrata: senza la chiave
+        // si chiederebbe la passphrase. Si riprova al giro successivo.
+        Err(error)
+            if passphrase.is_none()
+                && database.sync_status().is_ok_and(|status| status.encrypted) =>
+        {
+            let error = greatnote_core::tr!(
+                "{error}. La sincronizzazione riprova tra poco, senza bisogno della passphrase",
+                "{error}. Sync will retry shortly, without needing the passphrase"
+            );
+            let _ = database.record_sync_error(&error);
+            return Err(error);
+        }
+        Err(_) => None,
+    };
     let store = transport_store(app)?;
     let mut access = SyncAccess {
-        key: saved_library_key(&state),
+        key: saved,
         passphrase,
         encrypt: false,
     };
-    let result = database.sync_now_with(store, &mut access);
+    let mut last_emit: Option<(Instant, SyncProgress)> = None;
+    let result = database.sync_now_observed(store, &mut access, &mut |progress| {
+        if let Ok(mut slot) = state.progress.lock() {
+            *slot = Some(progress);
+        }
+        // Al massimo un evento ogni 150 ms, ma sempre il primo di una fase
+        // e l'ultimo (fase completata).
+        let due = last_emit.is_none_or(|(at, previous)| {
+            previous.phase != progress.phase
+                || progress.done == progress.total
+                || at.elapsed() >= PROGRESS_INTERVAL
+        });
+        if due {
+            last_emit = Some((Instant::now(), progress));
+            let _ = app.emit(SYNC_PROGRESS_EVENT, progress);
+        }
+    });
     match &result {
-        // Libreria aperta: la chiave in uso (o nessuna) è quella da tenere.
-        Ok(_) => store_library_key(&state, access.key.as_ref())?,
-        // Sbloccata ma interrotta più avanti: la chiave resta valida.
-        Err(_) if access.key.is_some() => store_library_key(&state, access.key.as_ref())?,
+        // Libreria aperta: si conserva la chiave in uso. Una libreria in
+        // chiaro non cancella la chiave salvata: si toglie solo
+        // disattivando la sincronizzazione o scollegando Dropbox.
+        Ok(_) | Err(_) if access.key.is_some() => {
+            store_library_key(&state, access.key.as_ref())?;
+        }
         Err(error) if error.is_unauthorized() => forget_token(&state),
-        Err(_) => {}
+        _ => {}
     }
     result.map_err(message)
 }
@@ -244,6 +306,9 @@ fn run_once(app: &AppHandle, passphrase: Option<String>) -> Option<Result<SyncRe
         return None;
     }
     let result = sync_with_transport(app, passphrase);
+    if let Ok(mut slot) = state.progress.lock() {
+        *slot = None;
+    }
     state.running.store(false, Ordering::SeqCst);
     match &result {
         Ok(report) => {
@@ -267,7 +332,9 @@ fn run_once(app: &AppHandle, passphrase: Option<String>) -> Option<Result<SyncRe
             );
         }
         Err(error) => {
-            tracing::warn!("sincronizzazione non riuscita");
+            // Il motivo non contiene segreti (percorsi o messaggi del
+            // servizio), e serve a capire i problemi dopo il fatto.
+            tracing::warn!("sincronizzazione non riuscita: {error}");
             let _ = app.emit(
                 SYNC_FINISHED_EVENT,
                 SyncFinished {
@@ -339,7 +406,7 @@ pub async fn change_sync_passphrase(
     blocking(app, move |app| {
         let state = app.state::<SyncRunState>();
         let mut access = SyncAccess {
-            key: saved_library_key(&state),
+            key: saved_library_key(&state).ok().flatten(),
             passphrase: current.filter(|p| !p.is_empty()),
             encrypt: false,
         };

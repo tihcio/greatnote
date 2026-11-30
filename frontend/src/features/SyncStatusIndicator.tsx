@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "../i18n";
 import { formatDateTime } from "../lib/format";
-import { SYNC_FINISHED_EVENT } from "./SyncSection";
-import type { SyncView } from "./SyncSection";
+import { SYNC_FINISHED_EVENT, SYNC_PROGRESS_EVENT, syncProgressLabel } from "./SyncSection";
+import type { SyncProgress, SyncView } from "./SyncSection";
 
 interface SyncStatusIndicatorProps {
   /** Cambia quando le impostazioni si chiudono: lo stato va riletto. */
@@ -30,14 +30,23 @@ export default function SyncStatusIndicator({ refreshKey }: SyncStatusIndicatorP
 
   useEffect(() => {
     let stop: (() => void) | undefined;
+    let stopProgress: (() => void) | undefined;
     let cancelled = false;
     void listen(SYNC_FINISHED_EVENT, load).then((unlisten) => {
       if (cancelled) unlisten();
       else stop = unlisten;
     });
+    // Durante una sincronizzazione: fase e conteggi al posto di «in corso».
+    void listen<SyncProgress>(SYNC_PROGRESS_EVENT, (event) => {
+      setView((current) => (current ? { ...current, running: true, progress: event.payload } : current));
+    }).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stopProgress = unlisten;
+    });
     return () => {
       cancelled = true;
       stop?.();
+      stopProgress?.();
     };
   }, [load]);
 
@@ -50,7 +59,7 @@ export default function SyncStatusIndicator({ refreshKey }: SyncStatusIndicatorP
   if (view && enabled) {
     if (view.running) {
       state = "syncing";
-      label = t.syncStatusRunning;
+      label = view.progress ? syncProgressLabel(view.progress) : t.syncStatusRunning;
     } else if (view.last_error) {
       state = "error";
       label = t.syncStatusError;

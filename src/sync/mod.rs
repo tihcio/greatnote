@@ -96,6 +96,30 @@ impl From<rusqlite::Error> for SyncError {
     }
 }
 
+/// Fase di una sincronizzazione in corso, per l'avanzamento mostrato
+/// all'utente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SyncPhase {
+    /// Lettura delle modifiche degli altri dispositivi.
+    Reading,
+    /// Applicazione delle modifiche ricevute.
+    Applying,
+    /// Invio delle modifiche di questo dispositivo (con i loro allegati).
+    Sending,
+    /// Download degli allegati ricevuti.
+    Attachments,
+}
+
+/// Avanzamento: `done` su `total` nella fase; `total` 0 se non è noto in
+/// anticipo (lettura).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncProgress {
+    pub phase: SyncPhase,
+    pub done: usize,
+    pub total: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncReport {
     pub exported: usize,
@@ -466,6 +490,16 @@ impl Database {
         store: Option<Box<dyn SyncStore>>,
         access: &mut SyncAccess,
     ) -> Result<SyncReport, SyncError> {
+        self.sync_now_observed(store, access, &mut |_| {})
+    }
+
+    /// Come [`Database::sync_now_with`], riportando l'avanzamento.
+    pub fn sync_now_observed(
+        &self,
+        store: Option<Box<dyn SyncStore>>,
+        access: &mut SyncAccess,
+        progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncReport, SyncError> {
         let settings = self.sync_settings()?;
         if !settings.enabled {
             return Err(SyncError::NotConfigured);
@@ -473,7 +507,7 @@ impl Database {
         let store = self.sync_store(store, &settings)?;
         access.encrypt = access.encrypt || settings.encrypted;
         let data_directory = self.data_directory()?.to_path_buf();
-        let result = run(self, store, &settings, &data_directory, access);
+        let result = run(self, store, &settings, &data_directory, access, progress);
         let connection = self.connection()?;
         let needs_passphrase = matches!(
             result,
@@ -555,6 +589,7 @@ fn run(
     settings: &SyncSettings,
     data_directory: &Path,
     access: &mut SyncAccess,
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport, SyncError> {
     let known_library = state(&*database.connection()?, "library_id")?;
     let opened = SyncFolder::open(
@@ -590,6 +625,10 @@ fn run(
             "encrypted",
             if folder.is_encrypted() { "1" } else { "" },
         )?;
+        // Libreria aperta: la passphrase non serve più già da ora, anche se
+        // la sincronizzazione dura ancora a lungo (l'interfaccia lo mostra
+        // subito invece che alla fine).
+        set_state(&connection, "passphrase_required", "")?;
         let device = match state(&connection, "device_id")? {
             Some(device) => device,
             None => {
@@ -609,7 +648,7 @@ fn run(
         return Err(SyncError::DuplicateDevice);
     }
     // Lotti rimasti da un giro interrotto.
-    flush_outbox(database, &folder, data_directory)?;
+    flush_outbox(database, &folder, data_directory, progress)?;
 
     let name = if settings.device_name.is_empty() {
         default_device_name()
@@ -656,6 +695,7 @@ fn run(
         &device,
         snapshot.as_ref().map(snapshot::Loaded::covers),
         &mut report,
+        progress,
     )?;
 
     {
@@ -702,6 +742,7 @@ fn run(
             &device,
             data_directory,
             &mut report,
+            progress,
         )?;
         // Note fuse: partono subito invece che al prossimo giro.
         if report.merged > 0 {
@@ -717,8 +758,8 @@ fn run(
         report.changed_notes.dedup();
         report.changed_notes.truncate(MAX_CHANGED_NOTES);
     }
-    flush_outbox(database, &folder, data_directory)?;
-    fetch_missing_blobs(database, &folder, data_directory)?;
+    flush_outbox(database, &folder, data_directory, progress)?;
+    fetch_missing_blobs(database, &folder, data_directory, progress)?;
     match snapshot::maybe_write(database, &folder, &library, &device) {
         Ok(_) => {}
         Err(error) => {
@@ -857,7 +898,14 @@ fn prefetch(
     device: &str,
     covers: Option<&BTreeMap<String, u64>>,
     report: &mut SyncReport,
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<Prefetched, SyncError> {
+    let mut read = 0;
+    progress(SyncProgress {
+        phase: SyncPhase::Reading,
+        done: 0,
+        total: 0,
+    });
     let applied: BTreeMap<String, i64> = database
         .connection()?
         .prepare("SELECT device_id, applied_seq FROM sync_devices")?
@@ -891,7 +939,13 @@ fn prefetch(
         while batches.len() < MAX_PREFETCH {
             match folder.read_batch(&remote, next) {
                 Ok(Some(batch)) if batch.library == library && batch.format <= FORMAT => {
-                    batches.push(batch)
+                    batches.push(batch);
+                    read += 1;
+                    progress(SyncProgress {
+                        phase: SyncPhase::Reading,
+                        done: read,
+                        total: 0,
+                    });
                 }
                 Ok(Some(_)) => {
                     report.warnings.push(crate::tr!(
@@ -1026,13 +1080,20 @@ fn flush_outbox(
     database: &Database,
     folder: &SyncFolder,
     data_directory: &Path,
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<(), SyncError> {
     let pending: Vec<(i64, String)> = database
         .connection()?
         .prepare("SELECT seq, batch_json FROM sync_outbox ORDER BY seq")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    for (seq, json) in pending {
+    let total = pending.len();
+    for (index, (seq, json)) in pending.into_iter().enumerate() {
+        progress(SyncProgress {
+            phase: SyncPhase::Sending,
+            done: index,
+            total,
+        });
         let batch: Batch = serde_json::from_str(&json).map_err(StorageError::from)?;
         for op in batch.ops.iter().filter(|op| op.entity == "attachments") {
             if let Some(row) = &op.data
@@ -1083,8 +1144,18 @@ fn import(
     device: &str,
     data_directory: &Path,
     report: &mut SyncReport,
+    on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<(), SyncError> {
     let mut changed_notes: HashSet<String> = HashSet::new();
+    let total: usize = prefetched.batches.values().map(Vec::len).sum();
+    let mut applied = 0;
+    if total > 0 {
+        on_progress(SyncProgress {
+            phase: SyncPhase::Applying,
+            done: 0,
+            total,
+        });
+    }
     let applied_seq = |connection: &Connection, id: &str| -> Result<u64, rusqlite::Error> {
         Ok(connection
             .query_row(
@@ -1141,6 +1212,12 @@ fn import(
                 report,
                 &mut changed_notes,
             )?;
+            applied += 1;
+            on_progress(SyncProgress {
+                phase: SyncPhase::Applying,
+                done: applied,
+                total,
+            });
             let name = prefetched.names.get(&remote).cloned().unwrap_or_default();
             connection.execute(
                 "INSERT INTO sync_devices (device_id, name, applied_seq, last_seen_at) VALUES (?1, ?2, ?3, ?4)
@@ -1634,13 +1711,20 @@ fn fetch_missing_blobs(
     database: &Database,
     folder: &SyncFolder,
     data_directory: &Path,
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<(), SyncError> {
     let missing: Vec<(String, String)> = database
         .connection()?
         .prepare("SELECT stored_filename, sha256 FROM sync_missing_blobs")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    for (stored, sha256) in missing {
+    let total = missing.len();
+    for (index, (stored, sha256)) in missing.into_iter().enumerate() {
+        progress(SyncProgress {
+            phase: SyncPhase::Attachments,
+            done: index,
+            total,
+        });
         let still_needed: bool = database.connection()?.query_row(
             "SELECT EXISTS(SELECT 1 FROM attachments WHERE stored_filename = ?1 AND deleted_at IS NULL)",
             [&stored],

@@ -1153,6 +1153,22 @@ try {
     await page.click('.planner-dialog button[aria-label="Chiudi"]');
     await pause(200);
   });
+  await step("sincronizzazione-avanzamento", async () => {
+    // Sincronizzazione in corso, nella fase di invio.
+    await page.evaluate(() => window.__setSyncView({ running: true, progress: { phase: "sending", done: 1, total: 4 } }));
+    await keys("Control", "Comma");
+    await clickText(".settings-nav-item", "Sincronizzazione");
+    await pause(300);
+    const text = await page.$eval(".sync-progress", (element) => element.textContent ?? "");
+    if (!text.includes("Invio le modifiche: 2 di 4")) throw new Error(`avanzamento: ${text}`);
+    const max = await page.$eval(".sync-progress progress", (element) => element.max);
+    if (max !== 4) throw new Error(`barra: ${max}`);
+    await page.click('.planner-dialog button[aria-label="Chiudi"]');
+    await pause(300);
+    const sidebar = await page.evaluate(() => document.body.textContent ?? "");
+    if (!sidebar.includes("Invio le modifiche: 2 di 4")) throw new Error("avanzamento non mostrato nella barra laterale");
+    await page.evaluate(() => window.__setSyncView({ running: false, progress: null }));
+  });
   await step("sincronizzazione-dropbox", async () => {
     await keys("Control", "Comma");
     await clickText(".settings-nav-item", "Sincronizzazione");

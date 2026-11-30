@@ -1912,3 +1912,88 @@ fn random_concurrent_edits_always_converge() {
     let imported: usize = devices.iter().map(|device| sync(device).imported).sum();
     assert_eq!(imported, 0, "ancora modifiche in giro");
 }
+
+#[test]
+fn progress_reports_each_phase_with_consistent_counts() {
+    let shared = tempfile::tempdir().expect("shared");
+    let a = device(shared.path(), "A");
+    let b = device(shared.path(), "B");
+    for index in 0..3 {
+        a.database
+            .create_note(&format!("Nota {index}"), &doc("testo"))
+            .expect("note");
+    }
+    let observe = |device: &Device| {
+        let mut events = Vec::new();
+        device
+            .database
+            .sync_now_observed(None, &mut folder::SyncAccess::default(), &mut |p| {
+                events.push(p)
+            })
+            .expect("sync");
+        events
+    };
+    let sent = observe(&a);
+    let sending: Vec<_> = sent
+        .iter()
+        .filter(|p| p.phase == SyncPhase::Sending)
+        .collect();
+    assert!(!sending.is_empty(), "{sent:?}");
+    assert!(sending.iter().all(|p| p.done < p.total));
+
+    let received = observe(&b);
+    let reading: Vec<_> = received
+        .iter()
+        .filter(|p| p.phase == SyncPhase::Reading)
+        .collect();
+    assert!(reading.iter().any(|p| p.done >= 1), "{received:?}");
+    let applying: Vec<_> = received
+        .iter()
+        .filter(|p| p.phase == SyncPhase::Applying)
+        .collect();
+    let last = applying.last().expect("applying");
+    assert_eq!(last.done, last.total);
+    assert!(applying.windows(2).all(|pair| pair[0].done <= pair[1].done));
+    // Le fasi arrivano nell'ordine: lettura, applicazione.
+    let first_apply = received
+        .iter()
+        .position(|p| p.phase == SyncPhase::Applying)
+        .expect("apply");
+    assert!(
+        received[..first_apply]
+            .iter()
+            .any(|p| p.phase == SyncPhase::Reading)
+    );
+    assert_eq!(titles(&b).len(), 3);
+}
+
+#[test]
+fn an_unlocked_library_is_reported_before_the_sync_ends() {
+    let shared = tempfile::tempdir().expect("shared");
+    let a = device(shared.path(), "A");
+    set_encrypted(&a);
+    a.database.create_note("Nota", &doc("testo")).expect("note");
+    sync_with(&a, &mut unlock(PASSPHRASE)).expect("sync");
+    let b = device(shared.path(), "B");
+    assert!(sync_with(&b, &mut folder::SyncAccess::default()).is_err());
+    assert!(
+        b.database
+            .sync_status()
+            .expect("status")
+            .passphrase_required
+    );
+
+    // Al primo avanzamento (libreria appena aperta) lo stato è già quello
+    // nuovo: l'interfaccia può togliere la richiesta della passphrase.
+    let mut checked = false;
+    b.database
+        .sync_now_observed(None, &mut unlock(PASSPHRASE), &mut |_| {
+            if !checked {
+                let status = b.database.sync_status().expect("status");
+                assert!(status.encrypted && !status.passphrase_required);
+                checked = true;
+            }
+        })
+        .expect("sync");
+    assert!(checked);
+}

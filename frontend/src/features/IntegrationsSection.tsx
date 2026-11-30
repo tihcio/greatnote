@@ -49,6 +49,12 @@ export default function IntegrationsSection() {
   }, []);
 
   useEffect(load, [load]);
+  // Le app di AI usano il server mentre la sezione è aperta: registro e
+  // stato si aggiornano da soli.
+  useEffect(() => {
+    const interval = window.setInterval(load, 5000);
+    return () => window.clearInterval(interval);
+  }, [load]);
 
   const setEnabled = async (enabled: boolean) => {
     setError(null);
