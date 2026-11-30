@@ -736,20 +736,33 @@ impl SyncFolder {
 
     /// Copia un allegato nei blob se non c'è già.
     pub(crate) fn put_blob(&self, sha256: &str, source: &Path) -> Result<(), FolderError> {
+        if self.has_blob(sha256)? {
+            return Ok(());
+        }
+        self.put_blob_bytes(sha256, &fs::read(source)?)
+    }
+
+    /// Il blob è già nella cartella (scritto da qui o da un altro
+    /// dispositivo).
+    pub(crate) fn has_blob(&self, sha256: &str) -> Result<bool, FolderError> {
         let path = self
             .blob_path(sha256)
             .ok_or_else(|| FolderError::Invalid(crate::tr!("hash non valido", "invalid hash")))?;
-        if self.store.exists(&format!("{}{path}", self.prefix))? {
-            return Ok(());
-        }
-        let bytes = fs::read(source)?;
-        if format!("{:x}", Sha256::digest(&bytes)) != sha256 {
+        self.store.exists(&format!("{}{path}", self.prefix))
+    }
+
+    /// Scrive un blob dal suo contenuto, verificandone l'hash.
+    pub(crate) fn put_blob_bytes(&self, sha256: &str, bytes: &[u8]) -> Result<(), FolderError> {
+        let path = self
+            .blob_path(sha256)
+            .ok_or_else(|| FolderError::Invalid(crate::tr!("hash non valido", "invalid hash")))?;
+        if format!("{:x}", Sha256::digest(bytes)) != sha256 {
             return Err(FolderError::Invalid(crate::tr!(
                 "un allegato locale non corrisponde al suo hash",
                 "a local attachment does not match its hash"
             )));
         }
-        match self.write_file(&path, &bytes, true) {
+        match self.write_file(&path, bytes, true) {
             // Stesso hash, stesso contenuto: scritto da un altro dispositivo.
             Ok(()) | Err(FolderError::Exists) => Ok(()),
             Err(error) => Err(error),

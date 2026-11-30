@@ -1997,3 +1997,165 @@ fn an_unlocked_library_is_reported_before_the_sync_ends() {
         .expect("sync");
     assert!(checked);
 }
+
+/// Audio finto: un tono, abbastanza lungo da occupare più parti.
+fn tone_bytes(seconds: usize) -> Vec<u8> {
+    (0..seconds * meeting::SAMPLE_RATE as usize)
+        .flat_map(|i| (((i as f64 * 0.05).sin() * 8000.0) as i16).to_le_bytes())
+        .collect()
+}
+
+fn record(device: &Device, note_id: Option<&str>, audio: &[u8]) -> meeting::Recording {
+    let data = device.database.data_directory().expect("dir").to_path_buf();
+    let recording = meeting::start(&device.database, &data, note_id, "it", "").expect("start");
+    for chunk in audio.chunks(meeting::MAX_CHUNK_BYTES) {
+        meeting::append(&device.database, &data, &recording.id, chunk).expect("append");
+    }
+    recording
+}
+
+#[test]
+fn recordings_travel_in_verified_parts_and_deletion_follows() {
+    let shared = tempfile::tempdir().expect("shared");
+    let a = device(shared.path(), "Telefono");
+    let b = device(shared.path(), "Portatile");
+    let data_a = a.database.data_directory().expect("dir").to_path_buf();
+    let data_b = b.database.data_directory().expect("dir").to_path_buf();
+    let note = a
+        .database
+        .create_note("Riunione", &doc("appunti"))
+        .expect("note");
+    // Più di due parti (nei test sono piccole).
+    let audio = tone_bytes(20);
+    assert!(audio.len() > 2 * meeting::PART_BYTES);
+    let recording = record(&a, Some(&note.id), &audio);
+
+    // In corso: non si sincronizza.
+    sync(&a);
+    sync(&b);
+    assert!(
+        meeting::list(&b.database, &data_b)
+            .expect("list")
+            .is_empty()
+    );
+
+    let finished = meeting::finish(&a.database, &data_a, &recording.id).expect("finish");
+    assert!(finished.finished && finished.audio_available);
+    assert_eq!(finished.size_bytes, audio.len() as u64);
+    // Conclusa, l'audio non cambia più.
+    assert!(meeting::append(&a.database, &data_a, &recording.id, &[0, 0]).is_err());
+
+    // La prima parte non è ancora nella cartella: la registrazione arriva,
+    // l'audio no, e nessun file a metà resta come audio.
+    sync(&a);
+    let parts: Vec<String> = a
+        .database
+        .connection()
+        .expect("connection")
+        .query_row(
+            "SELECT audio_parts FROM recordings WHERE id = ?1",
+            [&recording.id],
+            |row| row.get::<_, String>(0),
+        )
+        .map(|text| meeting::parse_parts(&text).expect("parts"))
+        .expect("row");
+    assert_eq!(parts.len(), 3);
+    let blob_dir = shared
+        .path()
+        .join(folder::ROOT)
+        .join("blobs")
+        .join(&parts[1][..2]);
+    let parked = shared.path().join("parte-in-transito");
+    fs::rename(&blob_dir, &parked).expect("hide part");
+    let report = sync(&b);
+    assert_eq!(report.rejected, 0, "{report:?}");
+    let listed = meeting::list(&b.database, &data_b).expect("list");
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].finished && !listed[0].audio_available);
+    assert_eq!(listed[0].note_id.as_deref(), Some(note.id.as_str()));
+    assert!(matches!(
+        meeting::wav_file(&b.database, &data_b, &recording.id, &data_b.join("x.wav")),
+        Err(meeting::MeetingError::AudioMissing)
+    ));
+    assert!(
+        !data_b
+            .join("recordings")
+            .join(format!("{}.pcm.download", recording.id))
+            .exists()
+    );
+
+    fs::rename(&parked, &blob_dir).expect("restore part");
+    let mut phases = Vec::new();
+    b.database
+        .sync_now_observed(None, &mut folder::SyncAccess::default(), &mut |p| {
+            phases.push(p.phase)
+        })
+        .expect("sync");
+    assert!(phases.contains(&SyncPhase::Recordings), "{phases:?}");
+    let listed = meeting::list(&b.database, &data_b).expect("list");
+    assert!(listed[0].audio_available);
+    assert_eq!(
+        fs::read(meeting::audio_path(&data_b, &recording.id).expect("path")).expect("read"),
+        audio
+    );
+
+    // La trascrizione fatta su B si vede su A.
+    meeting::mark_transcribed(&b.database, &recording.id).expect("transcribed");
+    sync(&b);
+    sync(&a);
+    assert!(
+        meeting::info(&a.database, &data_a, &recording.id)
+            .expect("info")
+            .transcribed
+    );
+
+    // Eliminata su A: sparisce anche su B, con il suo audio.
+    meeting::delete(&a.database, &data_a, &recording.id).expect("delete");
+    sync(&a);
+    sync(&b);
+    assert!(
+        meeting::list(&b.database, &data_b)
+            .expect("list")
+            .is_empty()
+    );
+    assert!(
+        !meeting::audio_path(&data_b, &recording.id)
+            .expect("path")
+            .exists()
+    );
+}
+
+#[test]
+fn a_recording_survives_the_deletion_of_its_note() {
+    let shared = tempfile::tempdir().expect("shared");
+    let a = device(shared.path(), "Telefono");
+    let b = device(shared.path(), "Portatile");
+    let data_a = a.database.data_directory().expect("dir").to_path_buf();
+    let data_b = b.database.data_directory().expect("dir").to_path_buf();
+    let note = a
+        .database
+        .create_note("Riunione", &doc("appunti"))
+        .expect("note");
+    let recording = record(&a, Some(&note.id), &tone_bytes(2));
+    meeting::finish(&a.database, &data_a, &recording.id).expect("finish");
+    sync(&a);
+    sync(&b);
+
+    // La nota viene eliminata definitivamente su B: la registrazione resta
+    // su entrambi, con il riferimento alla nota che non c'è più.
+    b.database.trash_note(&note.id).expect("trash");
+    b.database
+        .delete_note_permanently(&note.id, &data_b)
+        .expect("delete");
+    sync(&b);
+    sync(&a);
+    for (device, data) in [(&a, &data_a), (&b, &data_b)] {
+        let listed = meeting::list(&device.database, data).expect("list");
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].audio_available);
+        assert_eq!(
+            device.database.note_presence(&note.id).expect("presence"),
+            None
+        );
+    }
+}

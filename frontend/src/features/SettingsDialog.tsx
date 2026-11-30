@@ -13,13 +13,15 @@ import AiSettingsSection from "./ai/AiSettingsSection";
 import BackgroundSection from "./BackgroundSection";
 import IntegrationsSection from "./IntegrationsSection";
 import SyncSection from "./SyncSection";
+import RecordingsSection from "./RecordingsSection";
+import type { RecordingEntry } from "./RecordingsSection";
 import type { AiStatus, IndexProgress } from "./ai/aiApi";
 import PlannerDialog from "./PlannerDialog";
 import Icon from "../components/Icon";
 import type { IconName } from "../components/Icon";
 
 export type SettingsSection =
-  "general" | "sidebar" | "notes" | "ai" | "integrations" | "sync" | "data" | "updates";
+  "general" | "sidebar" | "notes" | "ai" | "integrations" | "sync" | "data" | "recordings" | "updates";
 
 interface SettingsDialogProps {
   preferences: UiPreferences;
@@ -40,6 +42,8 @@ interface SettingsDialogProps {
   onShowShortcuts: () => void;
   /** Apre una nota (per esempio da un conflitto di sincronizzazione). */
   onOpenNote: (noteId: string) => void;
+  /** Trascrive una registrazione salvata in una nuova nota. */
+  onTranscribeRecording: (recording: RecordingEntry) => void;
   /** La modalità in background è cambiata (chiudere la finestra la nasconde). */
   onBackgroundChange?: (enabled: boolean) => void;
   updateStatus: UpdateStatus | null;
@@ -63,6 +67,7 @@ export default function SettingsDialog({
   onImported,
   onShowShortcuts,
   onOpenNote,
+  onTranscribeRecording,
   onBackgroundChange,
   updateStatus,
   onUpdateStatus,
@@ -124,6 +129,7 @@ export default function SettingsDialog({
       icon: "database",
       hint: t.settingsDataHint,
     },
+    { id: "recordings", label: t.settingsRecordings, icon: "mic", hint: t.settingsRecordingsHint },
     {
       id: "updates",
       label: t.updatesTitle,
@@ -270,6 +276,18 @@ export default function SettingsDialog({
           onOpenNote={(noteId) => {
             onClose();
             onOpenNote(noteId);
+          }}
+        />
+      )}
+      {section === "recordings" && (
+        <RecordingsSection
+          onOpenNote={(noteId) => {
+            onClose();
+            onOpenNote(noteId);
+          }}
+          onTranscribeInNewNote={(recording) => {
+            onClose();
+            onTranscribeRecording(recording);
           }}
         />
       )}

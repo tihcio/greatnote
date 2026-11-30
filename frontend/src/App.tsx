@@ -39,7 +39,7 @@ import { askConfirmation } from "./lib/confirm";
 import NotePlanner from "./features/NotePlanner";
 import ReminderAlerts from "./features/ReminderAlerts";
 import McpRequests, { type McpRequest } from "./features/McpRequests";
-import MeetingRecorder, { clock, type TranscriptSegment } from "./features/MeetingRecorder";
+import MeetingRecorder, { clock, type Recording, type TranscriptSegment } from "./features/MeetingRecorder";
 import RemindersView from "./features/RemindersView";
 import SyncStatusIndicator from "./features/SyncStatusIndicator";
 import { updatesApi, useUpdateStatus } from "./features/updates/updatesApi";
@@ -2485,7 +2485,13 @@ export default function App() {
 
   // Registrazione delle riunioni (ADR 0035): pannello non modale, nota di
   // destinazione e tratto inserito (per riassunto e azioni).
-  const [recorder, setRecorder] = useState<{ noteId: string | null; key: number; attention: number } | null>(null);
+  const [recorder, setRecorder] = useState<{
+    noteId: string | null;
+    key: number;
+    attention: number;
+    /** Registrazione salvata da trascrivere all'apertura del pannello. */
+    transcribe?: Recording;
+  } | null>(null);
   const recorderBusyRef = useRef(false);
   const setRecorderBusy = useCallback((busy: boolean) => {
     recorderBusyRef.current = busy;
@@ -2505,6 +2511,25 @@ export default function App() {
     // Pannello già aperto ma fermo (per esempio dopo una trascrizione):
     // riparte da capo per la nota attuale.
     setRecorder({ noteId: activeNoteRef.current.id, key: Date.now(), attention: 0 });
+  };
+
+  // Dalla pagina "Registrazioni": una registrazione (per esempio quella di
+  // una nota eliminata) viene trascritta in una nuova nota.
+  const transcribeRecordingInNewNote = async (recording: Recording) => {
+    if (recorder && recorderBusyRef.current) {
+      setRecorder({ ...recorder, attention: recorder.attention + 1 });
+      return;
+    }
+    setWorkspace("notes");
+    await createNote();
+    const note = activeNoteRef.current;
+    if (!note) return;
+    try {
+      const assigned = await invoke<Recording>("assign_recording", { id: recording.id, noteId: note.id });
+      setRecorder({ noteId: note.id, key: Date.now(), attention: 0, transcribe: assigned });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   const insertTranscript = async (noteId: string | null, startedAt: string, segments: TranscriptSegment[]) => {
@@ -4320,6 +4345,7 @@ export default function App() {
         <MeetingRecorder
           attention={recorder.attention}
           key={recorder.key}
+          initialTranscription={recorder.transcribe}
           noteId={recorder.noteId}
           onBusyChange={setRecorderBusy}
           onAi={transcriptAi}
@@ -4376,6 +4402,7 @@ export default function App() {
           initialDataTab={dataTab}
           onImported={(notebookId) => void handleImported(notebookId)}
           onOpenNote={(noteId) => void openNoteById(noteId)}
+          onTranscribeRecording={(recording) => void transcribeRecordingInNewNote(recording)}
           onBackgroundChange={(enabled) => {
             backgroundRef.current = enabled;
           }}

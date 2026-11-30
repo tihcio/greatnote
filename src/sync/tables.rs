@@ -238,6 +238,27 @@ pub(crate) const TABLES: &[SyncTable] = &[
         references: &[],
         keep_conflicts: false,
     },
+    // Registrazioni delle riunioni (ADR 0037): solo quelle concluse, l'audio
+    // viaggia a parti come blob. `note_id` senza riferimento: la
+    // registrazione resta anche se la nota non esiste più.
+    SyncTable {
+        name: "recordings",
+        keys: &["id"],
+        columns: &[
+            "note_id",
+            "started_at",
+            "duration_seconds",
+            "size_bytes",
+            "audio_parts",
+            "language",
+            "terms",
+            "transcribed",
+            "updated_at",
+        ],
+        filter: Some("audio_parts IS NOT NULL"),
+        references: &[],
+        keep_conflicts: false,
+    },
 ];
 
 pub(crate) fn table(name: &str) -> Option<&'static SyncTable> {

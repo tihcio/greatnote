@@ -714,7 +714,11 @@ trascrive l'audio.
 - resta sul dispositivo, nella cartella dati di Greatnote, finché non premi
   **Elimina l'audio**. La trascrizione già inserita resta nella nota;
 - si può salvare in un file WAV con **Esporta l'audio…**;
-- non entra nei backup né nella sincronizzazione;
+- con la sincronizzazione attiva arriva sugli altri dispositivi quando la
+  registrazione è conclusa (cifrato, se la sincronizzazione è cifrata): puoi
+  registrare dal telefono e trascrivere sul computer. Un'ora di audio occupa
+  circa 115 MB, nella cartella o su Dropbox e su ogni dispositivo;
+- non entra nei backup;
 - con il motore integrato non lascia il computer. Con un server remoto valgono
   le stesse regole e lo stesso consenso delle altre funzioni AI, e le note
   dei taccuini esclusi non vengono trascritte.
@@ -723,6 +727,22 @@ trascrive l'audio.
 si chiude durante la registrazione, o la trascrizione non riesce, lo ritrovi
 in **Registrazioni salvate** nel pannello, da trascrivere, esportare o
 eliminare.
+
+**Gestire le registrazioni.** In **Impostazioni › Registrazioni** trovi tutte
+le registrazioni, anche quelle fatte su altri dispositivi, con la durata, lo
+spazio occupato e la nota collegata. Se l'audio non è ancora arrivato vedi
+«L'audio arriverà con la sincronizzazione». Eliminare una nota non elimina
+l'audio: se la nota è stata eliminata, anche da un altro dispositivo, o è nel
+cestino, la registrazione è segnata con un bordo arancione. Eliminare una
+registrazione la toglie da tutti i dispositivi. Per ogni registrazione puoi:
+- **Apri la nota**, se esiste ancora;
+- **Trascrivi in una nuova nota**: crea una nota, vi collega l'audio e avvia
+  la trascrizione (serve l'AI configurata su questo dispositivo: dal
+  telefono, trascrivi sul computer quando l'audio è arrivato);
+- **Esporta l'audio…** in WAV, oppure **Elimina l'audio**.
+
+In alto, **Elimina quelle senza nota** ed **Elimina quelle già trascritte**
+liberano spazio in un colpo solo, dopo una conferma.
 
 **Da sapere:**
 - **Consenso dei partecipanti.** Registrare una conversazione può richiedere

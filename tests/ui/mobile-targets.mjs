@@ -181,11 +181,17 @@ try {
       await escape();
     }
   }
+  await page.evaluate(() => {
+    window.__RECORDINGS__.push({
+      id: "rec-orfana", note_id: "deadbeef-0000-4000-8000-000000000000", started_at: new Date().toISOString(),
+      duration_seconds: 125, size_bytes: 4000000, transcribed: false, language: "it", terms: "", finished: true, audio_available: true,
+    });
+  });
   await openDrawer();
   await page.click(".sidebar-data-button");
   await check("impostazioni");
   // Su mobile le sezioni sono un elenco: si entra in una e si torna indietro.
-  for (const section of ["Generali", "Barra laterale", "Note ed editor", "Integrazioni", "Sincronizzazione", "Dati"]) {
+  for (const section of ["Generali", "Barra laterale", "Note ed editor", "Integrazioni", "Sincronizzazione", "Dati", "Registrazioni"]) {
     await clickText(".settings-mobile-row", section);
     await check(`impostazioni: ${section.toLowerCase()}`);
     await page.click(".settings-mobile-back");

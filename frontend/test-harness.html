@@ -26,6 +26,9 @@
         ];
       }
       const recordings = [];
+      // I test aggiungono qui registrazioni di prova (per esempio di una
+      // nota eliminata).
+      window.__RECORDINGS__ = recordings;
       const now = new Date().toISOString();
       const doc = (text) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
       const notes = [
@@ -248,9 +251,26 @@
           return null;
         },
         list_recordings: () => recordings,
+        finish_recording: (args) => Object.assign(recordings.find((item) => item.id === args.id), { finished: true }),
+        recordings_overview: () =>
+          recordings.map((recording) => {
+            const note = notes.find((item) => item.id === recording.note_id);
+            return {
+              ...recording,
+              size_bytes: recording.size_bytes ?? Math.round(recording.duration_seconds * 32000),
+              note_title: note ? note.title : null,
+              note_state: !recording.note_id ? "none" : note ? (note.archived_at ? "archived" : "active") : "missing",
+            };
+          }),
+        assign_recording: (args) => {
+          const recording = recordings.find((item) => item.id === args.id);
+          recording.note_id = args.noteId;
+          window.__SMOKE_LOG__.push(`assign_recording:${args.id}`);
+          return recording;
+        },
         start_recording: (args) => {
           window.__SMOKE_LOG__.push(`recording_options:${args.language}|${args.terms}`);
-          const recording = { id: `rec-${recordings.length + 1}`, note_id: args.noteId, started_at: now, duration_seconds: 0, transcribed: false, language: args.language, terms: args.terms };
+          const recording = { id: `rec-${recordings.length + 1}`, note_id: args.noteId, started_at: now, duration_seconds: 0, size_bytes: 0, transcribed: false, language: args.language, terms: args.terms, finished: false, audio_available: true };
           recordings.push(recording);
           window.__SMOKE_LOG__.push(`recording:${args.noteId}`);
           return recording;
@@ -258,6 +278,7 @@
         append_recording: (args) => {
           const recording = recordings.find((item) => item.id === args.id);
           recording.duration_seconds += atob(args.data).length / 32000;
+          recording.size_bytes += atob(args.data).length;
           return recording.duration_seconds;
         },
         transcribe_recording: (args) => {
@@ -270,7 +291,7 @@
             { done: 60, total: 100, unit: "percent", segment: null },
             { done: 100, total: 100, unit: "percent", segment: null },
           ]);
-          recordings.find((item) => item.id === args.id).transcribed = true;
+          Object.assign(recordings.find((item) => item.id === args.id), { transcribed: true, finished: true });
           window.__SMOKE_LOG__.push(`transcribe:${args.id}`);
           return segments;
         },

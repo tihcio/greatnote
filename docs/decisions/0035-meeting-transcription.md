@@ -80,7 +80,8 @@ requisiti:
     esportarle o eliminarle.
   - Durata massima 4 ore.
 - **Fuori da backup, sincronizzazione ed esportazioni:** l'audio resta solo
-  su questo dispositivo. Si può esportare in un file WAV scelto dall'utente o
+  su questo dispositivo (superato dall'ADR 0037: le registrazioni concluse
+  ora si sincronizzano). Si può esportare in un file WAV scelto dall'utente o
   eliminare. Non diventa un allegato: gli allegati accettano 25 MiB, e
   un'ora di WAV ne occupa circa 115.
 
@@ -157,3 +158,14 @@ requisiti:
 - **Da verificare con un microfono reale** su ogni piattaforma, in
   particolare WebKitGTK su Linux, che richiede i plugin GStreamer per
   PipeWire o PulseAudio.
+
+## Aggiornamento (dopo la 0.2.20): registrazioni senza nota
+
+Eliminare una nota (anche da un altro dispositivo) non elimina le
+registrazioni collegate; dall'ADR 0037 l'audio si sincronizza, e le
+registrazioni restano su tutti i dispositivi. Non le cancelliamo in automatico: l'audio può essere l'unica
+copia di una riunione non ancora trascritta. La pagina **Impostazioni ›
+Registrazioni** (`recordings_overview`) le elenca con lo stato della nota
+(`Database::note_presence`, che vede anche il cestino), e
+`assign_recording` le collega a una nuova nota per trascriverle. La nota di
+destinazione deve esistere e non essere nel cestino.

@@ -81,11 +81,20 @@ try {
     await clickText(".navigation-item", label);
     await shot(name);
   }
+  await page.evaluate(() => {
+    window.__RECORDINGS__.push({
+      id: "rec-orfana", note_id: "deadbeef-0000-4000-8000-000000000000", started_at: new Date().toISOString(),
+      duration_seconds: 125, size_bytes: 4000000, transcribed: false, language: "it", terms: "", finished: true, audio_available: true,
+    });
+  });
   await openDrawer();
   await page.click(".sidebar-data-button");
   await shot("impostazioni");
   await clickText(".settings-mobile-row", "Sincronizzazione");
   await shot("impostazioni-sezione");
+  await page.click(".settings-mobile-back");
+  await clickText(".settings-mobile-row", "Registrazioni");
+  await shot("impostazioni-registrazioni");
 } finally {
   await browser.close();
   await server.close();

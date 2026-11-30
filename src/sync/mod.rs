@@ -13,6 +13,7 @@ pub(crate) mod tables;
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -28,8 +29,9 @@ use self::{
     },
     tables::{Applied, SyncTable, TABLES},
 };
-use crate::storage::{
-    Database, StorageError, attachment_path, sync_search_index, write_attachment_file,
+use crate::{
+    meeting,
+    storage::{Database, StorageError, attachment_path, sync_search_index, write_attachment_file},
 };
 
 const SETTINGS_KEY: &str = "sync";
@@ -109,6 +111,8 @@ pub enum SyncPhase {
     Sending,
     /// Download degli allegati ricevuti.
     Attachments,
+    /// Download dell'audio delle registrazioni ricevute.
+    Recordings,
 }
 
 /// Avanzamento: `done` su `total` nella fase; `total` 0 se non è noto in
@@ -760,6 +764,7 @@ fn run(
     }
     flush_outbox(database, &folder, data_directory, progress)?;
     fetch_missing_blobs(database, &folder, data_directory, progress)?;
+    fetch_missing_recordings(database, &folder, data_directory, progress)?;
     match snapshot::maybe_write(database, &folder, &library, &device) {
         Ok(_) => {}
         Err(error) => {
@@ -1102,6 +1107,11 @@ fn flush_outbox(
                 upload_blob(folder, data_directory, row)?;
             }
         }
+        for op in batch.ops.iter().filter(|op| op.entity == "recordings") {
+            if let Some(row) = &op.data {
+                upload_recording(folder, data_directory, &op.key, row)?;
+            }
+        }
         // Già scritto prima di un'interruzione: è lo stesso contenuto.
         if folder.read_batch(&batch.device, batch.seq)?.is_none() {
             folder.write_batch(&batch)?;
@@ -1136,6 +1146,129 @@ fn upload_blob(folder: &SyncFolder, data_directory: &Path, row: &Value) -> Resul
         // altro dispositivo.
         _ => Ok(()),
     }
+}
+
+/// Errori della cartella da riprovare (rete, disco, accesso); gli altri
+/// vengono annotati e saltati.
+fn retry_or_skip(error: FolderError, what: &str) -> Result<(), SyncError> {
+    match error {
+        FolderError::Remote(_) | FolderError::Io(_) | FolderError::Unauthorized(_) => {
+            Err(SyncError::Folder(error))
+        }
+        error => {
+            tracing::warn!(%error, what, "file non caricato");
+            Ok(())
+        }
+    }
+}
+
+/// Carica le parti dell'audio di una registrazione che la cartella non ha
+/// ancora: una parte alla volta, così un'interruzione riprende dalla prima
+/// mancante e la memoria usata resta quella di una parte.
+fn upload_recording(
+    folder: &SyncFolder,
+    data_directory: &Path,
+    id: &str,
+    row: &Value,
+) -> Result<(), SyncError> {
+    let Some(parts) = row["audio_parts"].as_str().and_then(meeting::parse_parts) else {
+        return Ok(());
+    };
+    let size = row["size_bytes"].as_u64().unwrap_or(0);
+    let Ok(path) = meeting::audio_path(data_directory, id) else {
+        return Ok(());
+    };
+    // L'audio non è qui (registrazione di un altro dispositivo): lo porterà
+    // chi l'ha registrata.
+    if fs::metadata(&path).map(|metadata| metadata.len()).ok() != Some(size) {
+        return Ok(());
+    }
+    let mut file = fs::File::open(&path).map_err(StorageError::from)?;
+    let mut buffer = Vec::new();
+    for (index, sha256) in parts.iter().enumerate() {
+        match folder.has_blob(sha256) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => return retry_or_skip(error, "audio"),
+        }
+        let start = (index * meeting::PART_BYTES) as u64;
+        let length = (size.saturating_sub(start)).min(meeting::PART_BYTES as u64) as usize;
+        buffer.resize(length, 0);
+        file.seek(SeekFrom::Start(start))
+            .map_err(StorageError::from)?;
+        file.read_exact(&mut buffer).map_err(StorageError::from)?;
+        if let Err(error) = folder.put_blob_bytes(sha256, &buffer) {
+            return retry_or_skip(error, "audio");
+        }
+    }
+    Ok(())
+}
+
+/// Scarica l'audio delle registrazioni concluse che qui non c'è (arrivate
+/// da un altro dispositivo, o dopo il ripristino di un backup): le parti
+/// vengono verificate con il loro hash e unite in un file temporaneo, che
+/// diventa l'audio solo quando è completo.
+fn fetch_missing_recordings(
+    database: &Database,
+    folder: &SyncFolder,
+    data_directory: &Path,
+    progress: &mut dyn FnMut(SyncProgress),
+) -> Result<(), SyncError> {
+    let rows: Vec<(String, String, i64)> = database
+        .connection()?
+        .prepare(
+            "SELECT id, audio_parts, size_bytes FROM recordings WHERE audio_parts IS NOT NULL",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let missing: Vec<(String, Vec<String>, u64)> = rows
+        .into_iter()
+        .filter_map(|(id, parts, size)| {
+            let size = u64::try_from(size).ok()?;
+            let path = meeting::audio_path(data_directory, &id).ok()?;
+            let present = fs::metadata(path).map(|metadata| metadata.len()).ok() == Some(size);
+            (!present).then_some((id, meeting::parse_parts(&parts)?, size))
+        })
+        .collect();
+    let total = missing.len();
+    for (index, (id, parts, size)) in missing.into_iter().enumerate() {
+        progress(SyncProgress {
+            phase: SyncPhase::Recordings,
+            done: index,
+            total,
+        });
+        let Ok(target) = meeting::audio_path(data_directory, &id) else {
+            continue;
+        };
+        let temporary = target.with_extension("pcm.download");
+        let complete = (|| -> Result<bool, StorageError> {
+            let mut file = fs::File::create(&temporary)?;
+            let mut written: u64 = 0;
+            for sha256 in &parts {
+                // Manca ancora (chi ha registrato non l'ha caricata): si
+                // riprova al prossimo giro.
+                let Some(bytes) = folder.get_blob(sha256) else {
+                    return Ok(false);
+                };
+                file.write_all(&bytes)?;
+                written += bytes.len() as u64;
+            }
+            file.sync_all()?;
+            Ok(written == size)
+        })()?;
+        if complete
+            && database.connection()?.query_row(
+                "SELECT EXISTS(SELECT 1 FROM recordings WHERE id = ?1)",
+                [&id],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            fs::rename(&temporary, &target).map_err(StorageError::from)?;
+        } else {
+            let _ = fs::remove_file(&temporary);
+        }
+    }
+    Ok(())
 }
 
 fn import(
@@ -1327,6 +1460,10 @@ fn apply_batch(
     remove_orphaned_files(connection, data_directory, orphaned_files)
 }
 
+/// Prefisso, tra i file da rimuovere dopo il commit, dell'audio di una
+/// registrazione (seguito dal suo id).
+const RECORDING_FILE: &str = "recording:";
+
 /// File di allegati non più usati: rimossi dopo il commit.
 fn remove_orphaned_files(
     connection: &Connection,
@@ -1334,6 +1471,18 @@ fn remove_orphaned_files(
     orphaned_files: Vec<String>,
 ) -> Result<(), SyncError> {
     for stored in orphaned_files {
+        // Registrazione eliminata da un altro dispositivo.
+        if let Some(id) = stored.strip_prefix(RECORDING_FILE) {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM recordings WHERE id = ?1)",
+                [id],
+                |row| row.get(0),
+            )?;
+            if !exists && let Err(error) = meeting::remove_files(data_directory, id) {
+                tracing::warn!(%error, "audio di una registrazione eliminata non rimosso");
+            }
+            continue;
+        }
         let still_used: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM attachments WHERE stored_filename = ?1 AND deleted_at IS NULL)",
             [&stored],
@@ -1494,6 +1643,9 @@ fn apply_op(
                     [&key],
                 )?;
                 changed_notes.insert(key.clone());
+            }
+            if table.name == "recordings" {
+                orphaned_files.push(format!("{RECORDING_FILE}{key}"));
             }
             if table.name == "attachments"
                 && let Some(stored) = current

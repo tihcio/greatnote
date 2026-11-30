@@ -1291,6 +1291,55 @@ try {
     await pause(200);
     if (await page.$(".meeting-recorder")) throw new Error("pannello non chiuso");
   });
+  await step("registrazioni-della-nota-eliminata", async () => {
+    // L'audio resta sul dispositivo anche se la nota è stata eliminata
+    // altrove: la pagina "Registrazioni" lo ritrova e lo trascrive in una
+    // nuova nota.
+    await page.evaluate(() => {
+      window.__RECORDINGS__.push({
+        id: "rec-orfana", note_id: "deadbeef-0000-4000-8000-000000000000", started_at: new Date().toISOString(),
+        duration_seconds: 125, size_bytes: 4000000, transcribed: false, language: "it", terms: "", finished: true, audio_available: true,
+      });
+    });
+    const microphones = async () =>
+      page.evaluate(() => window.__SMOKE_LOG__.filter((line) => line === "microphone:true").length);
+    const microphonesBefore = await microphones();
+    await keys("Control", "Comma");
+    await clickText(".settings-nav-item", "Registrazioni");
+    await pause(300);
+    const text = await page.$eval(".recordings-settings", (element) => element.textContent ?? "");
+    for (const expected of ["1 registrazione", "La nota è stata eliminata", "02:05", "Elimina quelle senza nota (1)"])
+      if (!text.includes(expected)) throw new Error(`manca «${expected}»: ${text}`);
+    if (text.includes("Apri la nota")) throw new Error("«Apri la nota» per una nota eliminata");
+    await clickText(".recordings-list .data-action", "Trascrivi in una nuova nota");
+    await pause(1200);
+    if (await page.$(".settings-layout")) throw new Error("impostazioni rimaste aperte");
+    const editorText = await page.$eval(".ProseMirror", (element) => element.textContent ?? "");
+    if (!editorText.includes("decidiamo il budget")) throw new Error(`trascrizione non inserita: ${editorText}`);
+    const log = await page.evaluate(() => window.__SMOKE_LOG__.join("\n"));
+    for (const expected of ["assign_recording:rec-orfana", "transcribe:rec-orfana"])
+      if (!log.includes(expected)) throw new Error(`manca ${expected}: ${log}`);
+    if ((await microphones()) !== microphonesBefore)
+      throw new Error("microfono aperto per trascrivere una registrazione salvata");
+    await page.click('.meeting-recorder button[aria-label="Chiudi"]');
+    await pause(200);
+    // Ora la registrazione è collegata alla nuova nota e si può eliminare.
+    await keys("Control", "Comma");
+    await clickText(".settings-nav-item", "Registrazioni");
+    await pause(300);
+    const linked = await page.$eval(".recordings-settings", (element) => element.textContent ?? "");
+    if (!linked.includes("Apri la nota") || !linked.includes("trascritta")) throw new Error(`dopo la trascrizione: ${linked}`);
+    await clickText(".recordings-list .data-action.destructive", "Elimina l'audio");
+    await pause(200);
+    await clickText(".confirm-dialog .dialog-submit-button", "Elimina l'audio");
+    await pause(300);
+    const empty = await page.$eval(".recordings-settings", (element) => element.textContent ?? "");
+    if (!empty.includes("Nessuna registrazione")) throw new Error(`non eliminata: ${empty}`);
+    // Il focus resta nel dialog: Esc lo chiude.
+    await page.keyboard.press("Escape");
+    await pause(200);
+    if (await page.$(".settings-layout")) throw new Error("Esc non chiude le impostazioni dopo l'eliminazione");
+  });
   await step("mcp-richiesta-da-confermare", async () => {
     // Una riscrittura e uno spostamento nel cestino arrivati dal client MCP.
     await page.evaluate(() => {

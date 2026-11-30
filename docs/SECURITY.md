@@ -210,9 +210,17 @@ ADR 0035.
 - **Audio:**
   - PCM in `recordings/` nella cartella dati (0700), id UUID validati
     (niente percorsi), blocchi limitati a 4 MB, durata massima 4 ore;
-  - fuori da backup, sincronizzazione ed esportazioni, salvo l'esportazione
-    WAV chiesta dall'utente;
-  - eliminabile in ogni momento.
+  - fuori dai backup e dalle esportazioni, salvo l'esportazione WAV chiesta
+    dall'utente;
+  - sincronizzato a registrazione conclusa (ADR 0037): metadati nei lotti,
+    audio in parti da 4 MB come blob, cifrati come gli allegati se la
+    libreria è cifrata, in chiaro altrimenti. Dai dispositivi remoti si
+    accettano solo id UUID ed elenchi di hash SHA-256 validi; ogni parte è
+    verificata con il suo hash e l'audio diventa disponibile solo se
+    completo;
+  - eliminabile in ogni momento, anche dagli altri dispositivi. I blob già
+    scritti nella cartella della sincronizzazione restano, come quelli degli
+    allegati.
 - **Whisper (ADR 0036):**
   - `whisper-cli` è distribuito con l'app, con versione e impronta fissate;
   - viene avviato senza shell, con argomenti costruiti dall'app; la lingua
