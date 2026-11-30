@@ -357,6 +357,39 @@ mod tests {
     }
 
     #[test]
+    fn note_presence_follows_the_note_into_the_trash_and_out() {
+        let database = Database::in_memory().expect("database");
+        let note = database
+            .create_note("Riunione", &empty_document())
+            .expect("note");
+        let presence = database
+            .note_presence(&note.id)
+            .expect("presence")
+            .expect("found");
+        assert_eq!(presence.title, "Riunione");
+        assert!(!presence.trashed && !presence.archived);
+
+        database.trash_note(&note.id).expect("trash");
+        assert!(
+            database
+                .note_presence(&note.id)
+                .expect("presence")
+                .expect("found")
+                .trashed
+        );
+
+        let data = tempfile::tempdir().expect("dir");
+        database
+            .delete_note_permanently(&note.id, data.path())
+            .expect("delete");
+        assert_eq!(database.note_presence(&note.id).expect("presence"), None);
+        assert_eq!(
+            database.note_presence("non-esiste").expect("presence"),
+            None
+        );
+    }
+
+    #[test]
     fn notebook_in_trash_releases_notes_and_restores_them() {
         let database = Database::in_memory().expect("database");
         let space = database.create_space("Lavoro", "").expect("space");

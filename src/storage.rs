@@ -52,7 +52,8 @@ const MIGRATION_16: &str = include_str!("../migrations/0016_event_recurrence.sql
 const MIGRATION_17: &str = include_str!("../migrations/0017_search_row_map.sql");
 const MIGRATION_18: &str = include_str!("../migrations/0018_mcp_requests.sql");
 const MIGRATION_19: &str = include_str!("../migrations/0019_sync_note_bases.sql");
-pub const CURRENT_SCHEMA_VERSION: u32 = 19;
+const MIGRATION_20: &str = include_str!("../migrations/0020_recordings.sql");
+pub const CURRENT_SCHEMA_VERSION: u32 = 20;
 const MAX_TITLE_LENGTH: usize = 512;
 const MAX_ORGANIZATION_NAME_LENGTH: usize = 200;
 const MAX_TAG_NAME_LENGTH: usize = 100;
@@ -173,6 +174,15 @@ pub struct SearchResult {
     pub note: Note,
     pub highlighted_title: String,
     pub snippet: String,
+}
+
+/// Titolo e stato di una nota a cui rimandano dati esterni al database
+/// (per esempio una registrazione).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NotePresence {
+    pub title: String,
+    pub archived: bool,
+    pub trashed: bool,
 }
 
 pub struct Database {
@@ -626,6 +636,27 @@ impl Database {
     pub fn get_note(&self, note_id: &str) -> Result<Note, StorageError> {
         let connection = self.connection()?;
         get_note(&connection, note_id)?.ok_or(StorageError::NoteNotFound)
+    }
+
+    /// Titolo e stato di una nota, anche se archiviata o nel cestino;
+    /// `None` se non esiste più (eliminata definitivamente o mai arrivata).
+    pub fn note_presence(&self, note_id: &str) -> Result<Option<NotePresence>, StorageError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT title, archived_at IS NOT NULL, deleted_at IS NOT NULL
+                 FROM notes WHERE id = ?1",
+                [note_id],
+                |row| {
+                    Ok(NotePresence {
+                        title: row.get(0)?,
+                        archived: row.get(1)?,
+                        trashed: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StorageError::from)
     }
 
     pub fn add_attachment(
@@ -1823,6 +1854,10 @@ fn migrate(connection: &Connection) -> Result<(), StorageError> {
     if version == 18 {
         connection.execute_batch(MIGRATION_19)?;
         version = 19;
+    }
+    if version == 19 {
+        connection.execute_batch(MIGRATION_20)?;
+        version = 20;
     }
     if version == CURRENT_SCHEMA_VERSION {
         repair_ai_index_schema(connection)?;
@@ -3077,6 +3112,7 @@ mod tests {
                      DROP TABLE note_search_rows;
                      DROP TABLE mcp_requests;
                      DROP TABLE sync_note_bases;
+                     DROP TABLE recordings;
                      ALTER TABLE attachments DROP COLUMN ocr_text;
                      ALTER TABLE attachments DROP COLUMN ocr_status;
                      ALTER TABLE attachments DROP COLUMN ocr_engine;

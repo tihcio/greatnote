@@ -1495,6 +1495,7 @@ fn whisper_model(
 /// che l'AI sia attiva.
 fn transcribe_with_whisper(
     app: &AppHandle,
+    database: &Database,
     directory: &std::path::Path,
     id: &str,
     model: &greatnote_core::ai::builtin::catalog::CatalogModel,
@@ -1526,6 +1527,7 @@ fn transcribe_with_whisper(
     );
     let started = std::time::Instant::now();
     let result = greatnote_core::meeting::transcribe_with_whisper(
+        database,
         directory,
         id,
         &executable,
@@ -1593,11 +1595,10 @@ pub async fn transcribe_recording(
         let database = app.state::<Database>();
         let settings = database.ai_settings().map_err(message)?;
         let directory = data_directory(&database)?;
-        let recording = greatnote_core::meeting::list(&directory)
-            .map_err(message)?
-            .into_iter()
-            .find(|recording| recording.id == id)
-            .ok_or_else(|| message(greatnote_core::meeting::MeetingError::NotFound))?;
+        // Una registrazione appena fermata si conclude qui: da ora l'audio non
+        // cambia e si sincronizza, anche se la trascrizione non riesce.
+        let recording =
+            greatnote_core::meeting::finish(&database, &directory, &id).map_err(message)?;
         if let Some(note_id) = &recording.note_id
             && let Ok(note) = database.get_note(note_id)
             && settings.is_excluded(note.notebook_id.as_deref())
@@ -1610,6 +1611,7 @@ pub async fn transcribe_recording(
             }
             return transcribe_with_whisper(
                 app,
+                &database,
                 &directory,
                 &id,
                 &whisper,
@@ -1623,6 +1625,7 @@ pub async fn transcribe_recording(
         let english = language(app) == Language::En;
         let started = std::time::Instant::now();
         let result = greatnote_core::meeting::transcribe(
+            &database,
             &directory,
             &id,
             provider.as_ref(),

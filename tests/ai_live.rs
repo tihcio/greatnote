@@ -389,9 +389,11 @@ fn local_server_transcribes_a_recording() {
         .expect("data chunk")
         + 8;
     let directory = tempfile::tempdir().expect("dir");
+    let database = greatnote_core::storage::Database::in_memory().expect("database");
     let recording =
-        greatnote_core::meeting::start(directory.path(), None, "it", "").expect("start");
-    greatnote_core::meeting::append(directory.path(), &recording.id, &wav[data..]).expect("append");
+        greatnote_core::meeting::start(&database, directory.path(), None, "it", "").expect("start");
+    greatnote_core::meeting::append(&database, directory.path(), &recording.id, &wav[data..])
+        .expect("append");
     let provider = OpenAiCompatible::new(
         Endpoint::parse(&url).expect("url"),
         None,
@@ -399,6 +401,7 @@ fn local_server_transcribes_a_recording() {
     );
     let started = std::time::Instant::now();
     let transcript = greatnote_core::meeting::transcribe(
+        &database,
         directory.path(),
         &recording.id,
         &provider,
@@ -433,14 +436,17 @@ fn whisper_transcribes_a_recording() {
     let executable = std::fs::canonicalize(env("GREATNOTE_WHISPER_CLI")).expect("cli");
     let pcm = std::fs::read(env("GREATNOTE_WHISPER_PCM")).expect("pcm");
     let directory = tempfile::tempdir().expect("dir");
+    let database = greatnote_core::storage::Database::in_memory().expect("database");
     let recording =
-        greatnote_core::meeting::start(directory.path(), None, "it", "").expect("start");
+        greatnote_core::meeting::start(&database, directory.path(), None, "it", "").expect("start");
     for chunk in pcm.chunks(greatnote_core::meeting::MAX_CHUNK_BYTES & !1) {
-        greatnote_core::meeting::append(directory.path(), &recording.id, chunk).expect("append");
+        greatnote_core::meeting::append(&database, directory.path(), &recording.id, chunk)
+            .expect("append");
     }
     let started = std::time::Instant::now();
     let mut last = 0;
     let segments = greatnote_core::meeting::transcribe_with_whisper(
+        &database,
         directory.path(),
         &recording.id,
         &executable,

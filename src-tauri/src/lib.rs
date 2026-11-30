@@ -592,6 +592,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             background::setup(app.handle());
             ai_commands::spawn_auto_indexer(app.handle());
             calendar_commands::spawn_calendar_sync(app.handle());
+            // Prima della sincronizzazione: registrazioni nel nuovo formato e
+            // quelle interrotte concluse, così partono anche loro.
+            meeting_commands::prepare_recordings(app.handle());
             sync_commands::spawn_sync_loop(app.handle());
             meeting_commands::enable_media_stream(app.handle());
             #[cfg(desktop)]
@@ -768,6 +771,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             meeting_commands::start_recording,
             meeting_commands::append_recording,
             meeting_commands::list_recordings,
+            meeting_commands::finish_recording,
+            meeting_commands::recordings_overview,
+            meeting_commands::assign_recording,
             meeting_commands::delete_recording,
             meeting_commands::export_recording,
             ai_commands::transcribe_recording,

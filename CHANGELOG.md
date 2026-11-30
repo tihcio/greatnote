@@ -4,6 +4,24 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.21 — 2026-11-30
+
+### Aggiunto
+
+- Le registrazioni delle riunioni si sincronizzano con gli altri dispositivi
+  (ADR 0037): a registrazione conclusa i dati arrivano con le note e l'audio
+  viaggia in parti da 4 MB, cifrate se la sincronizzazione è cifrata e
+  verificate con il loro hash. Si può registrare dal telefono e trascrivere
+  sul computer; eliminare una registrazione la toglie da tutti i
+  dispositivi. Le registrazioni esistenti passano nel database al primo
+  avvio (migrazione 20) e partono anche loro.
+- Impostazioni › Registrazioni: tutto l'audio delle riunioni salvato sul
+  dispositivo, con durata, spazio occupato e stato della nota collegata
+  (attiva, archiviata, nel cestino, eliminata). Ogni registrazione si apre
+  nella sua nota, si trascrive in una nuova nota (utile quando la nota è
+  stata eliminata, anche da un altro dispositivo), si esporta in WAV o si
+  elimina; in blocco si eliminano quelle senza nota o già trascritte.
+
 ## 0.2.20 — 2026-11-30
 
 ### Modificato

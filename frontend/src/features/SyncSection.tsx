@@ -56,7 +56,7 @@ export interface SyncView {
   progress: SyncProgress | null;
 }
 
-export type SyncPhase = "reading" | "applying" | "sending" | "attachments";
+export type SyncPhase = "reading" | "applying" | "sending" | "attachments" | "recordings";
 
 /** Fase e conteggi; `total` 0 se non è noto (lettura). */
 export interface SyncProgress {
@@ -79,6 +79,8 @@ export function syncProgressLabel(progress: SyncProgress): string {
       return t.syncProgressSending(Math.min(progress.done + 1, progress.total), progress.total);
     case "attachments":
       return t.syncProgressAttachments(Math.min(progress.done + 1, progress.total), progress.total);
+    case "recordings":
+      return t.syncProgressRecordings(Math.min(progress.done + 1, progress.total), progress.total);
   }
 }
 

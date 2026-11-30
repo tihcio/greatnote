@@ -7381,3 +7381,88 @@ button[aria-busy="true"],
   width: 100%;
   height: 8px;
 }
+
+/* Impostazioni › Registrazioni: una scheda per registrazione, con la nota
+   collegata e le azioni; quelle senza nota sono segnate con un bordo. */
+.recordings-settings {
+  display: grid;
+  gap: 12px;
+}
+
+.recordings-summary {
+  margin: 0;
+  color: var(--soft-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.recordings-empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.recordings-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recordings-list li {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.recordings-list li.orphan {
+  border-left: 3px solid #d9a441;
+}
+
+.recordings-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.recordings-item-head strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.recordings-item-head span {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recordings-note {
+  overflow: hidden;
+  margin: 0;
+  color: var(--soft-ink);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recordings-list .ai-inline-actions {
+  flex-wrap: wrap;
+}
+
+.recordings-settings:focus {
+  outline: none;
+}
+
+.recordings-pending {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-style: italic;
+}

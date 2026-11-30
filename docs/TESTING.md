@@ -387,7 +387,27 @@ modello di embedding reale, annullamento di una risposta lunga.
     registrazione segnata come trascritta;
   - solo silenzio: errore senza richieste; annullamento;
   - voce alternata a blocchi di zeri esatti, come registrava WebKitGTK: i
-    buchi vengono tolti e al modello arriva solo la voce.
+    buchi vengono tolti e al modello arriva solo la voce;
+  - registrazioni del vecchio formato (JSON accanto all'audio) portate nel
+    database una volta sola, metadati illeggibili o nomi non validi
+    ignorati; registrazioni interrotte concluse all'avvio; audio troncato
+    non disponibile né esportabile;
+  - elenco delle parti arrivato da un altro dispositivo: percorsi, hash non
+    validi e troppe parti rifiutati.
+- `src/sync/tests.rs` (ADR 0037):
+  - una registrazione in corso non si sincronizza; conclusa, l'audio viaggia
+    in tre parti verificate; con una parte mancante la registrazione arriva
+    senza audio (e senza file a metà), poi l'audio arriva identico al giro
+    successivo, con la fase «registrazioni» nell'avanzamento;
+  - una registrazione conclusa non accetta altro audio; la trascrizione
+    fatta su un dispositivo si vede sull'altro; l'eliminazione toglie riga e
+    audio anche sull'altro dispositivo;
+  - eliminare definitivamente la nota lascia la registrazione e il suo audio
+    su entrambi i dispositivi.
+- Interfaccia (`registrazioni-della-nota-eliminata`): pagina «Registrazioni»
+  con la nota eliminata segnalata, trascrizione in una nuova nota senza
+  aprire il microfono, eliminazione con conferma e focus che resta nel
+  dialog.
 - `src/ai/provider.rs`: audio inviato come `input_audio` WAV in base64, con
   il ragionamento ignorato e l'annullamento.
 - `src/ai/builtin`: un solo processo per audio, immagini e chat con lo

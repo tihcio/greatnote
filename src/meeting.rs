@@ -9,9 +9,12 @@
 //!   tagliati nelle pause, salta i tratti di solo silenzio (i modelli
 //!   inventano testo dal silenzio) e li manda uno alla volta al modello che
 //!   capisce l'audio, con avanzamento e annullamento.
-//! - L'audio non lascia il dispositivo se il provider è locale; con un
-//!   provider remoto valgono il consenso e le esclusioni delle impostazioni
-//!   AI. L'utente può eliminare l'audio in ogni momento.
+//! - Per la trascrizione l'audio non lascia il dispositivo se il provider è
+//!   locale; con un provider remoto valgono il consenso e le esclusioni
+//!   delle impostazioni AI. L'utente può eliminare l'audio in ogni momento.
+//! - I metadati sono nella tabella `recordings`. A registrazione conclusa
+//!   ([`finish`]) l'audio è diviso in parti con il loro hash e si
+//!   sincronizza con gli altri dispositivi (ADR 0037).
 
 use std::{
     fs::{self, OpenOptions},
@@ -20,11 +23,13 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{
     ai::{AiError, provider::AiProvider},
-    storage::StorageError,
+    storage::{Database, StorageError},
 };
 
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -55,6 +60,8 @@ pub enum MeetingError {
     TooLong,
     #[error("{}", crate::tr!("La registrazione non contiene parlato", "The recording contains no speech"))]
     Silent,
+    #[error("{}", crate::tr!("L'audio di questa registrazione non è ancora arrivato su questo dispositivo: arriverà con la sincronizzazione", "The audio of this recording has not reached this device yet: it will arrive with sync"))]
+    AudioMissing,
     #[error("{}", crate::tr!("Accesso ai file delle registrazioni non riuscito: {0}", "Could not access the recording files: {0}", .0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -63,7 +70,20 @@ pub enum MeetingError {
     Ai(#[from] AiError),
 }
 
-/// Registrazione salvata sul dispositivo.
+/// Dimensione delle parti in cui l'audio viene sincronizzato (circa 2
+/// minuti): ogni parte è un blob con il suo hash, così un caricamento
+/// interrotto riprende dalla parte mancante e nessun file supera i limiti
+/// dei servizi (ADR 0037).
+pub const PART_BYTES: usize = if cfg!(test) {
+    256 * 1024
+} else {
+    4 * 1024 * 1024
+};
+/// Parti al massimo di una registrazione (4 ore).
+const MAX_PARTS: usize = (MAX_SECONDS * BYTES_PER_SECOND) as usize / PART_BYTES + 1;
+
+/// Registrazione delle riunioni: metadati nel database (sincronizzati),
+/// audio nella cartella `recordings/` dei dati.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recording {
     pub id: String,
@@ -71,23 +91,26 @@ pub struct Recording {
     pub note_id: Option<String>,
     pub started_at: String,
     pub duration_seconds: f64,
+    /// Spazio occupato dall'audio.
+    pub size_bytes: u64,
     /// Trascrizione già fatta (l'audio resta finché l'utente non lo elimina).
-    #[serde(default)]
     pub transcribed: bool,
     /// Lingua della riunione per Whisper (`it`, `en`, `auto`).
-    #[serde(default = "default_language")]
     pub language: String,
     /// Nomi e termini citati, suggeriti a Whisper.
-    #[serde(default)]
     pub terms: String,
+    /// Conclusa (si sincronizza); una registrazione non conclusa è in corso
+    /// o è stata interrotta da una chiusura inattesa.
+    pub finished: bool,
+    /// L'audio completo è su questo dispositivo (una registrazione arrivata
+    /// da un altro dispositivo lo riceve con la sincronizzazione).
+    pub audio_available: bool,
 }
 
-fn default_language() -> String {
-    "it".to_owned()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Meta {
+/// Metadati del vecchio formato (un file JSON per registrazione, fino alla
+/// 0.2.20), importati nel database da [`import_legacy`].
+#[derive(Debug, Clone, Deserialize)]
+struct LegacyMeta {
     note_id: Option<String>,
     started_at: String,
     #[serde(default)]
@@ -96,6 +119,10 @@ struct Meta {
     language: String,
     #[serde(default)]
     terms: String,
+}
+
+fn default_language() -> String {
+    "it".to_owned()
 }
 
 fn directory(data_directory: &Path) -> Result<PathBuf, MeetingError> {
@@ -111,37 +138,110 @@ fn valid_id(id: &str) -> Result<(), MeetingError> {
         .map_err(|_| MeetingError::NotFound)
 }
 
-fn paths(data_directory: &Path, id: &str) -> Result<(PathBuf, PathBuf), MeetingError> {
+/// File dell'audio di una registrazione (l'id deve essere un UUID: niente
+/// percorsi).
+pub(crate) fn audio_path(data_directory: &Path, id: &str) -> Result<PathBuf, MeetingError> {
     valid_id(id)?;
-    let directory = directory(data_directory)?;
-    Ok((
-        directory.join(format!("{id}.pcm")),
-        directory.join(format!("{id}.json")),
-    ))
+    Ok(directory(data_directory)?.join(format!("{id}.pcm")))
 }
 
-fn read_meta(path: &Path) -> Result<Meta, MeetingError> {
-    let text = fs::read_to_string(path).map_err(|_| MeetingError::NotFound)?;
-    serde_json::from_str(&text).map_err(|_| MeetingError::NotFound)
+/// Hash delle parti dell'audio, da un valore arrivato dal database o da un
+/// altro dispositivo: `None` se non è un elenco valido.
+pub(crate) fn parse_parts(text: &str) -> Option<Vec<String>> {
+    let parts: Vec<String> = serde_json::from_str(text).ok()?;
+    let valid = parts.len() <= MAX_PARTS
+        && parts.iter().all(|part| {
+            part.len() == 64
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        });
+    valid.then_some(parts)
 }
 
-fn info(data_directory: &Path, id: &str) -> Result<Recording, MeetingError> {
-    let (audio, meta_path) = paths(data_directory, id)?;
-    let meta = read_meta(&meta_path)?;
-    let bytes = fs::metadata(&audio).map(|m| m.len()).unwrap_or(0);
-    Ok(Recording {
-        id: id.to_owned(),
-        note_id: meta.note_id,
-        started_at: meta.started_at,
-        duration_seconds: bytes as f64 / BYTES_PER_SECOND as f64,
-        transcribed: meta.transcribed,
-        language: meta.language,
-        terms: meta.terms,
+struct Row {
+    id: String,
+    note_id: Option<String>,
+    started_at: String,
+    duration_seconds: f64,
+    size_bytes: i64,
+    audio_parts: Option<String>,
+    language: String,
+    terms: String,
+    transcribed: bool,
+}
+
+const COLUMNS: &str = "id, note_id, started_at, duration_seconds, size_bytes, audio_parts, \
+                       language, terms, transcribed";
+
+fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    Ok(Row {
+        id: row.get(0)?,
+        note_id: row.get(1)?,
+        started_at: row.get(2)?,
+        duration_seconds: row.get(3)?,
+        size_bytes: row.get(4)?,
+        audio_parts: row.get(5)?,
+        language: row.get(6)?,
+        terms: row.get(7)?,
+        transcribed: row.get(8)?,
     })
+}
+
+fn recording(data_directory: &Path, row: Row) -> Recording {
+    let length = audio_path(data_directory, &row.id)
+        .ok()
+        .and_then(|path| fs::metadata(path).ok())
+        .map(|metadata| metadata.len());
+    let finished = row.audio_parts.is_some();
+    let size_bytes = u64::try_from(row.size_bytes).unwrap_or(0);
+    let (duration_seconds, size_bytes, audio_available) = if finished {
+        (row.duration_seconds, size_bytes, length == Some(size_bytes))
+    } else {
+        // In corso o interrotta: conta ciò che è già su disco.
+        let length = length.unwrap_or(0);
+        (length as f64 / BYTES_PER_SECOND as f64, length, length > 0)
+    };
+    Recording {
+        id: row.id,
+        note_id: row.note_id,
+        started_at: row.started_at,
+        duration_seconds,
+        size_bytes,
+        transcribed: row.transcribed,
+        language: row.language,
+        terms: row.terms,
+        finished,
+        audio_available,
+    }
+}
+
+fn load(database: &Database, id: &str) -> Result<Row, MeetingError> {
+    valid_id(id)?;
+    database
+        .connection()?
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM recordings WHERE id = ?1"),
+            [id],
+            row,
+        )
+        .optional()
+        .map_err(StorageError::from)?
+        .ok_or(MeetingError::NotFound)
+}
+
+/// Una registrazione.
+pub fn info(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+) -> Result<Recording, MeetingError> {
+    Ok(recording(data_directory, load(database, id)?))
 }
 
 /// Nuova registrazione vuota.
 pub fn start(
+    database: &Database,
     data_directory: &Path,
     note_id: Option<&str>,
     language: &str,
@@ -154,34 +254,42 @@ pub fn start(
         return Err(MeetingError::InvalidAudio);
     }
     let id = uuid::Uuid::new_v4().to_string();
-    let (audio, meta_path) = paths(data_directory, &id)?;
-    fs::File::create(&audio)?;
-    let meta = Meta {
-        note_id: note_id.map(str::to_owned),
-        started_at: crate::time::format_utc(crate::time::now()),
-        transcribed: false,
-        language: language.to_owned(),
-        terms: crate::ai::whisper::clean_terms(terms),
-    };
-    fs::write(
-        &meta_path,
-        serde_json::to_vec(&meta).map_err(StorageError::from)?,
-    )?;
-    info(data_directory, &id)
+    fs::File::create(audio_path(data_directory, &id)?)?;
+    database
+        .connection()?
+        .execute(
+            "INSERT INTO recordings (id, note_id, started_at, language, terms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                id,
+                note_id,
+                crate::time::format_utc(crate::time::now()),
+                language,
+                crate::ai::whisper::clean_terms(terms),
+            ],
+        )
+        .map_err(StorageError::from)?;
+    info(database, data_directory, &id)
 }
 
-/// Aggiunge campioni PCM 16 bit little endian. Restituisce la durata.
-pub fn append(data_directory: &Path, id: &str, pcm: &[u8]) -> Result<f64, MeetingError> {
+/// Aggiunge campioni PCM 16 bit little endian a una registrazione in corso.
+/// Restituisce la durata.
+pub fn append(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+    pcm: &[u8],
+) -> Result<f64, MeetingError> {
     if pcm.len() > MAX_CHUNK_BYTES || !pcm.len().is_multiple_of(2) {
         return Err(MeetingError::InvalidAudio);
     }
-    let (audio, meta_path) = paths(data_directory, id)?;
-    if !meta_path.is_file() {
+    if load(database, id)?.audio_parts.is_some() {
+        // Conclusa: l'audio non cambia più (è già sincronizzato).
         return Err(MeetingError::NotFound);
     }
     let mut file = OpenOptions::new()
         .append(true)
-        .open(&audio)
+        .open(audio_path(data_directory, id)?)
         .map_err(|_| MeetingError::NotFound)?;
     let length = file.metadata()?.len();
     if length + pcm.len() as u64 > MAX_SECONDS * BYTES_PER_SECOND {
@@ -192,30 +300,163 @@ pub fn append(data_directory: &Path, id: &str, pcm: &[u8]) -> Result<f64, Meetin
     Ok((length + pcm.len() as u64) as f64 / BYTES_PER_SECOND as f64)
 }
 
-/// Registrazioni presenti, dalla più recente.
-pub fn list(data_directory: &Path) -> Result<Vec<Recording>, MeetingError> {
-    let mut recordings: Vec<Recording> = fs::read_dir(directory(data_directory)?)?
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
-            let id = name.strip_suffix(".json")?;
-            info(data_directory, id).ok()
-        })
-        .collect();
-    recordings.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-    Ok(recordings)
+/// Conclude una registrazione: durata, dimensione e hash delle parti
+/// dell'audio. Da qui in poi l'audio non cambia e si sincronizza.
+pub fn finish(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+) -> Result<Recording, MeetingError> {
+    if load(database, id)?.audio_parts.is_none() {
+        let path = audio_path(data_directory, id)?;
+        let mut parts = Vec::new();
+        let mut size: u64 = 0;
+        if let Ok(mut file) = fs::File::open(&path) {
+            let mut buffer = vec![0; PART_BYTES];
+            loop {
+                let read = read_full(&mut file, &mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                parts.push(format!("{:x}", Sha256::digest(&buffer[..read])));
+                size += read as u64;
+                if read < PART_BYTES {
+                    break;
+                }
+            }
+        } else {
+            fs::File::create(&path)?;
+        }
+        database
+            .connection()?
+            .execute(
+                "UPDATE recordings
+                 SET audio_parts = ?2, size_bytes = ?3, duration_seconds = ?4,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 WHERE id = ?1 AND audio_parts IS NULL",
+                rusqlite::params![
+                    id,
+                    serde_json::to_string(&parts).map_err(StorageError::from)?,
+                    size as i64,
+                    size as f64 / BYTES_PER_SECOND as f64,
+                ],
+            )
+            .map_err(StorageError::from)?;
+    }
+    info(database, data_directory, id)
 }
 
-/// Elimina audio e dati della registrazione.
-pub fn delete(data_directory: &Path, id: &str) -> Result<(), MeetingError> {
-    let (audio, meta_path) = paths(data_directory, id)?;
+/// Legge finché il buffer è pieno o il file finisce.
+fn read_full(file: &mut fs::File, buffer: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match file.read(&mut buffer[filled..])? {
+            0 => break,
+            read => filled += read,
+        }
+    }
+    Ok(filled)
+}
+
+/// All'avvio: conclude le registrazioni interrotte da una chiusura
+/// inattesa (nessuna può essere in corso), così si sincronizzano.
+pub fn finish_interrupted(
+    database: &Database,
+    data_directory: &Path,
+) -> Result<usize, MeetingError> {
+    let ids: Vec<String> = database
+        .connection()?
+        .prepare("SELECT id FROM recordings WHERE audio_parts IS NULL")
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()
+        })
+        .map_err(StorageError::from)?;
+    for id in &ids {
+        finish(database, data_directory, id)?;
+    }
+    Ok(ids.len())
+}
+
+/// Importa nel database le registrazioni del vecchio formato (un file JSON
+/// accanto all'audio) e le conclude. Il file JSON viene eliminato solo dopo
+/// l'inserimento.
+pub fn import_legacy(database: &Database, data_directory: &Path) -> Result<usize, MeetingError> {
     let directory = directory(data_directory)?;
-    // Anche i file temporanei di una trascrizione interrotta.
-    let temporary = [
+    let mut imported = 0;
+    for entry in fs::read_dir(&directory)?.filter_map(Result::ok) {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(id) = name.strip_suffix(".json") else {
+            continue;
+        };
+        if valid_id(id).is_err() {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<LegacyMeta>(&text) else {
+            tracing::warn!("metadati di una registrazione non leggibili");
+            continue;
+        };
+        let note_id = meta.note_id.filter(|note| valid_id(note).is_ok());
+        let language = if crate::ai::whisper::valid_language(&meta.language) {
+            meta.language
+        } else {
+            default_language()
+        };
+        database
+            .connection()?
+            .execute(
+                "INSERT OR IGNORE INTO recordings
+                     (id, note_id, started_at, language, terms, transcribed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![
+                    id,
+                    note_id,
+                    meta.started_at,
+                    language,
+                    crate::ai::whisper::clean_terms(&meta.terms),
+                    meta.transcribed,
+                ],
+            )
+            .map_err(StorageError::from)?;
+        finish(database, data_directory, id)?;
+        fs::remove_file(entry.path())?;
+        imported += 1;
+    }
+    Ok(imported)
+}
+
+/// Registrazioni presenti, dalla più recente.
+pub fn list(database: &Database, data_directory: &Path) -> Result<Vec<Recording>, MeetingError> {
+    let rows: Vec<Row> = database
+        .connection()?
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM recordings ORDER BY started_at DESC, id"
+        ))
+        .and_then(|mut statement| statement.query_map([], row)?.collect::<Result<_, _>>())
+        .map_err(StorageError::from)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| recording(data_directory, row))
+        .collect())
+}
+
+/// Elimina i file di una registrazione (audio, download a metà, file
+/// temporanei di una trascrizione interrotta).
+pub(crate) fn remove_files(data_directory: &Path, id: &str) -> Result<(), MeetingError> {
+    let audio = audio_path(data_directory, id)?;
+    let directory = directory(data_directory)?;
+    let others = [
+        directory.join(format!("{id}.pcm.download")),
         directory.join(format!("{id}.whisper.wav")),
         directory.join(format!("{id}.whisper.json")),
     ];
-    for path in [audio, meta_path].into_iter().chain(temporary) {
+    for path in std::iter::once(audio).chain(others) {
         match fs::remove_file(path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -224,24 +465,71 @@ pub fn delete(data_directory: &Path, id: &str) -> Result<(), MeetingError> {
     Ok(())
 }
 
-pub fn mark_transcribed(data_directory: &Path, id: &str) -> Result<(), MeetingError> {
-    let (_, meta_path) = paths(data_directory, id)?;
-    let mut meta = read_meta(&meta_path)?;
-    meta.transcribed = true;
-    fs::write(
-        &meta_path,
-        serde_json::to_vec(&meta).map_err(StorageError::from)?,
-    )?;
+/// Elimina la registrazione, anche dagli altri dispositivi con la
+/// sincronizzazione.
+pub fn delete(database: &Database, data_directory: &Path, id: &str) -> Result<(), MeetingError> {
+    valid_id(id)?;
+    database
+        .connection()?
+        .execute("DELETE FROM recordings WHERE id = ?1", [id])
+        .map_err(StorageError::from)?;
+    remove_files(data_directory, id)
+}
+
+/// Cambia la nota in cui inserire la trascrizione (per esempio perché
+/// quella di origine è stata eliminata).
+pub fn assign_note(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+    note_id: Option<&str>,
+) -> Result<Recording, MeetingError> {
+    if let Some(note_id) = note_id {
+        valid_id(note_id)?;
+    }
+    load(database, id)?;
+    database
+        .connection()?
+        .execute(
+            "UPDATE recordings SET note_id = ?2,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1",
+            rusqlite::params![id, note_id],
+        )
+        .map_err(StorageError::from)?;
+    info(database, data_directory, id)
+}
+
+pub fn mark_transcribed(database: &Database, id: &str) -> Result<(), MeetingError> {
+    load(database, id)?;
+    database
+        .connection()?
+        .execute(
+            "UPDATE recordings SET transcribed = 1,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1",
+            [id],
+        )
+        .map_err(StorageError::from)?;
     Ok(())
 }
 
-fn samples(data_directory: &Path, id: &str) -> Result<Vec<i16>, MeetingError> {
-    let (audio, meta_path) = paths(data_directory, id)?;
-    if !meta_path.is_file() {
-        return Err(MeetingError::NotFound);
+/// File dell'audio, se completo su questo dispositivo.
+fn available_audio(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+) -> Result<PathBuf, MeetingError> {
+    let recording = info(database, data_directory, id)?;
+    if !recording.audio_available {
+        return Err(MeetingError::AudioMissing);
     }
+    audio_path(data_directory, id)
+}
+
+fn samples(database: &Database, data_directory: &Path, id: &str) -> Result<Vec<i16>, MeetingError> {
     let mut bytes = Vec::new();
-    fs::File::open(&audio)
+    fs::File::open(available_audio(database, data_directory, id)?)
         .map_err(|_| MeetingError::NotFound)?
         .read_to_end(&mut bytes)?;
     Ok(bytes
@@ -253,11 +541,13 @@ fn samples(data_directory: &Path, id: &str) -> Result<Vec<i16>, MeetingError> {
 }
 
 /// File WAV completo della registrazione (per esportarla).
-pub fn wav_file(data_directory: &Path, id: &str, target: &Path) -> Result<(), MeetingError> {
-    let (audio, meta_path) = paths(data_directory, id)?;
-    if !meta_path.is_file() {
-        return Err(MeetingError::NotFound);
-    }
+pub fn wav_file(
+    database: &Database,
+    data_directory: &Path,
+    id: &str,
+    target: &Path,
+) -> Result<(), MeetingError> {
+    let audio = available_audio(database, data_directory, id)?;
     let length = fs::metadata(&audio)
         .map_err(|_| MeetingError::NotFound)?
         .len();
@@ -389,6 +679,7 @@ pub fn prompt(english: bool) -> (&'static str, &'static str) {
 /// registrazione. `on_progress` riceve la percentuale.
 #[allow(clippy::too_many_arguments)]
 pub fn transcribe_with_whisper(
+    database: &Database,
     data_directory: &Path,
     id: &str,
     executable: &Path,
@@ -398,8 +689,8 @@ pub fn transcribe_with_whisper(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u8),
 ) -> Result<Vec<TranscriptSegment>, MeetingError> {
-    let recording = info(data_directory, id)?;
-    let samples = remove_dropouts(&samples(data_directory, id)?);
+    let recording = info(database, data_directory, id)?;
+    let samples = remove_dropouts(&samples(database, data_directory, id)?);
     if samples.is_empty() || rms(&samples) < SILENCE_RMS / 4.0 {
         return Err(MeetingError::Silent);
     }
@@ -422,7 +713,7 @@ pub fn transcribe_with_whisper(
     // Il WAV temporaneo non resta in ogni caso.
     let _ = fs::remove_file(&audio);
     let segments = result?;
-    mark_transcribed(data_directory, id)?;
+    mark_transcribed(database, id)?;
     Ok(segments)
 }
 
@@ -441,7 +732,9 @@ fn is_empty_answer(text: &str) -> bool {
 
 /// Trascrive una registrazione tratto per tratto. `on_segment` riceve
 /// (tratti fatti, tratti totali, ultimo tratto se con testo).
+#[allow(clippy::too_many_arguments)]
 pub fn transcribe(
+    database: &Database,
     data_directory: &Path,
     id: &str,
     provider: &dyn AiProvider,
@@ -450,7 +743,7 @@ pub fn transcribe(
     cancel: &AtomicBool,
     on_segment: &mut dyn FnMut(usize, usize, Option<&TranscriptSegment>),
 ) -> Result<Vec<TranscriptSegment>, MeetingError> {
-    let samples = remove_dropouts(&samples(data_directory, id)?);
+    let samples = remove_dropouts(&samples(database, data_directory, id)?);
     let rate = f64::from(SAMPLE_RATE);
     let spoken: Vec<(usize, usize)> = segments(&samples)
         .into_iter()
@@ -486,7 +779,7 @@ pub fn transcribe(
             transcript.push(segment);
         }
     }
-    mark_transcribed(data_directory, id)?;
+    mark_transcribed(database, id)?;
     Ok(transcript)
 }
 
@@ -564,6 +857,7 @@ mod tests {
     fn whisper_gets_language_terms_and_clean_audio() {
         use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::tempdir().expect("dir");
+        let db = Database::in_memory().expect("db");
         let script = directory.path().join("whisper-cli");
         let arguments = directory.path().join("argomenti.txt");
         fs::write(
@@ -580,10 +874,11 @@ mod tests {
         .expect("script");
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
 
-        let recording = start(directory.path(), None, "en", "Anna Rossi\nVLAN").expect("start");
+        let recording =
+            start(&db, directory.path(), None, "en", "Anna Rossi\nVLAN").expect("start");
         assert_eq!(recording.language, "en");
         assert_eq!(recording.terms, "Anna Rossi, VLAN");
-        assert!(start(directory.path(), None, "fr", "").is_err());
+        assert!(start(&db, directory.path(), None, "fr", "").is_err());
         // Voce con i buchi di zeri della cattura: a Whisper arriva solo la voce.
         let voice = tone(2.0);
         let mut broken = Vec::new();
@@ -591,9 +886,10 @@ mod tests {
             broken.extend_from_slice(chunk);
             broken.extend(std::iter::repeat_n(0, 4096));
         }
-        append(directory.path(), &recording.id, &bytes(&broken)).expect("append");
+        append(&db, directory.path(), &recording.id, &bytes(&broken)).expect("append");
         let mut progress = Vec::new();
         let segments = transcribe_with_whisper(
+            &db,
             directory.path(),
             &recording.id,
             &script,
@@ -630,7 +926,7 @@ mod tests {
                 .join(format!("{}.whisper.wav", recording.id))
                 .exists()
         );
-        assert!(list(directory.path()).expect("list")[0].transcribed);
+        assert!(list(&db, directory.path()).expect("list")[0].transcribed);
     }
 
     #[test]
@@ -649,12 +945,14 @@ mod tests {
         assert_eq!(remove_dropouts(&short), short);
 
         let directory = tempfile::tempdir().expect("dir");
-        let recording = start(directory.path(), None, "it", "").expect("start");
-        append(directory.path(), &recording.id, &bytes(&broken)).expect("append");
+        let db = Database::in_memory().expect("db");
+        let recording = start(&db, directory.path(), None, "it", "").expect("start");
+        append(&db, directory.path(), &recording.id, &bytes(&broken)).expect("append");
         let provider = FakeAudio {
             calls: Mutex::new(Vec::new()),
         };
         transcribe(
+            &db,
             directory.path(),
             &recording.id,
             &provider,
@@ -674,20 +972,53 @@ mod tests {
     #[test]
     fn recordings_are_written_listed_and_deleted() {
         let directory = tempfile::tempdir().expect("dir");
+        let db = Database::in_memory().expect("db");
         let note = uuid::Uuid::new_v4().to_string();
-        let recording = start(directory.path(), Some(&note), "it", "").expect("start");
+        let recording = start(&db, directory.path(), Some(&note), "it", "").expect("start");
         assert_eq!(recording.note_id.as_deref(), Some(note.as_str()));
-        let duration = append(directory.path(), &recording.id, &bytes(&tone(1.5))).expect("append");
+        let duration =
+            append(&db, directory.path(), &recording.id, &bytes(&tone(1.5))).expect("append");
         assert!((duration - 1.5).abs() < 0.01);
-        assert!(append(directory.path(), &recording.id, &[1, 2, 3]).is_err());
-        assert!(append(directory.path(), "../../etc/passwd", &[0, 0]).is_err());
-        assert!(append(directory.path(), &uuid::Uuid::new_v4().to_string(), &[0, 0]).is_err());
-        let listed = list(directory.path()).expect("list");
+        assert!(append(&db, directory.path(), &recording.id, &[1, 2, 3]).is_err());
+        assert!(append(&db, directory.path(), "../../etc/passwd", &[0, 0]).is_err());
+        assert!(
+            append(
+                &db,
+                directory.path(),
+                &uuid::Uuid::new_v4().to_string(),
+                &[0, 0]
+            )
+            .is_err()
+        );
+        let listed = list(&db, directory.path()).expect("list");
         assert_eq!(listed.len(), 1);
         assert!((listed[0].duration_seconds - 1.5).abs() < 0.01);
+        assert_eq!(listed[0].size_bytes, 48_000);
+
+        // La nota di destinazione si può cambiare, mai con un id non valido.
+        let other = uuid::Uuid::new_v4().to_string();
+        let moved =
+            assign_note(&db, directory.path(), &recording.id, Some(&other)).expect("assign");
+        assert_eq!(moved.note_id.as_deref(), Some(other.as_str()));
+        assert!(assign_note(&db, directory.path(), &recording.id, Some("../x")).is_err());
+        assert!(
+            assign_note(
+                &db,
+                directory.path(),
+                &uuid::Uuid::new_v4().to_string(),
+                None
+            )
+            .is_err()
+        );
+        assert_eq!(
+            list(&db, directory.path()).expect("list")[0]
+                .note_id
+                .as_deref(),
+            Some(other.as_str())
+        );
 
         let target = directory.path().join("export.wav");
-        wav_file(directory.path(), &recording.id, &target).expect("wav");
+        wav_file(&db, directory.path(), &recording.id, &target).expect("wav");
         let wav = fs::read(&target).expect("read");
         assert_eq!(&wav[..4], b"RIFF");
         assert_eq!(wav.len(), 44 + 48_000);
@@ -696,9 +1027,99 @@ mod tests {
             SAMPLE_RATE
         );
 
-        delete(directory.path(), &recording.id).expect("delete");
-        assert!(list(directory.path()).expect("list").is_empty());
-        delete(directory.path(), &recording.id).expect("already gone");
+        delete(&db, directory.path(), &recording.id).expect("delete");
+        assert!(list(&db, directory.path()).expect("list").is_empty());
+        delete(&db, directory.path(), &recording.id).expect("already gone");
+    }
+
+    #[test]
+    fn legacy_recordings_move_to_the_database_and_interrupted_ones_finish() {
+        let directory = tempfile::tempdir().expect("dir");
+        let db = Database::in_memory().expect("db");
+        let folder = directory.path().join(DIRECTORY);
+        fs::create_dir_all(&folder).expect("folder");
+        let id = uuid::Uuid::new_v4().to_string();
+        let note = uuid::Uuid::new_v4().to_string();
+        fs::write(folder.join(format!("{id}.pcm")), bytes(&tone(1.0))).expect("audio");
+        fs::write(
+            folder.join(format!("{id}.json")),
+            format!(
+                r#"{{"note_id":"{note}","started_at":"2026-11-20T10:00:00Z","transcribed":true,"language":"en","terms":"VLAN"}}"#
+            ),
+        )
+        .expect("meta");
+        // Metadati illeggibili e nomi non validi restano dove sono.
+        fs::write(
+            folder.join(format!("{}.json", uuid::Uuid::new_v4())),
+            "{rotto",
+        )
+        .expect("broken");
+        fs::write(folder.join("non-un-id.json"), "{}").expect("invalid name");
+
+        assert_eq!(import_legacy(&db, directory.path()).expect("import"), 1);
+        assert!(!folder.join(format!("{id}.json")).exists());
+        let listed = list(&db, directory.path()).expect("list");
+        assert_eq!(listed.len(), 1);
+        let recording = &listed[0];
+        assert_eq!(recording.note_id.as_deref(), Some(note.as_str()));
+        assert!(recording.transcribed && recording.finished && recording.audio_available);
+        assert_eq!(
+            (recording.language.as_str(), recording.terms.as_str()),
+            ("en", "VLAN")
+        );
+        assert_eq!(recording.size_bytes, 32_000);
+        // Già importata: niente doppioni.
+        assert_eq!(import_legacy(&db, directory.path()).expect("again"), 0);
+
+        // Interrotta da una chiusura inattesa: conclusa all'avvio.
+        let open = start(&db, directory.path(), None, "it", "").expect("start");
+        append(&db, directory.path(), &open.id, &bytes(&tone(0.5))).expect("append");
+        assert!(
+            !info(&db, directory.path(), &open.id)
+                .expect("info")
+                .finished
+        );
+        assert_eq!(
+            finish_interrupted(&db, directory.path()).expect("finish"),
+            1
+        );
+        let finished = info(&db, directory.path(), &open.id).expect("info");
+        assert!(finished.finished && finished.audio_available);
+        assert!((finished.duration_seconds - 0.5).abs() < 0.01);
+
+        // Audio troncato (per esempio da un download interrotto): non è
+        // disponibile e non si esporta.
+        let path = audio_path(directory.path(), &open.id).expect("path");
+        fs::write(&path, [0u8; 10]).expect("truncate");
+        let broken = info(&db, directory.path(), &open.id).expect("info");
+        assert!(!broken.audio_available);
+        assert!(matches!(
+            wav_file(
+                &db,
+                directory.path(),
+                &open.id,
+                &directory.path().join("x.wav")
+            ),
+            Err(MeetingError::AudioMissing)
+        ));
+    }
+
+    #[test]
+    fn audio_parts_from_other_devices_are_validated() {
+        let hash = "a".repeat(64);
+        assert_eq!(
+            parse_parts(&format!(r#"["{hash}"]"#)),
+            Some(vec![hash.clone()])
+        );
+        assert_eq!(parse_parts("[]"), Some(Vec::new()));
+        assert_eq!(parse_parts(r#"["../../etc/passwd"]"#), None);
+        assert_eq!(parse_parts(&format!(r#"["{}"]"#, "A".repeat(64))), None);
+        assert_eq!(parse_parts(r#"{"a":1}"#), None);
+        let too_many = vec![hash; MAX_PARTS + 1];
+        assert_eq!(
+            parse_parts(&serde_json::to_string(&too_many).expect("json")),
+            None
+        );
     }
 
     #[test]
@@ -721,13 +1142,15 @@ mod tests {
         assert_eq!(cuts.last().map(|cut| cut.1), Some(audio.len()));
 
         let directory = tempfile::tempdir().expect("dir");
-        let recording = start(directory.path(), None, "it", "").expect("start");
-        append(directory.path(), &recording.id, &bytes(&audio)).expect("append");
+        let db = Database::in_memory().expect("db");
+        let recording = start(&db, directory.path(), None, "it", "").expect("start");
+        append(&db, directory.path(), &recording.id, &bytes(&audio)).expect("append");
         let provider = FakeAudio {
             calls: Mutex::new(Vec::new()),
         };
         let mut progress = Vec::new();
         let transcript = transcribe(
+            &db,
             directory.path(),
             &recording.id,
             &provider,
@@ -751,13 +1174,14 @@ mod tests {
         );
         assert_eq!(progress.first(), Some(&(0, sent, false)));
         assert_eq!(progress.last().map(|p| p.0), Some(sent));
-        assert!(list(directory.path()).expect("list")[0].transcribed);
+        assert!(list(&db, directory.path()).expect("list")[0].transcribed);
 
         // Solo silenzio: nessuna richiesta.
-        let quiet = start(directory.path(), None, "it", "").expect("start");
-        append(directory.path(), &quiet.id, &bytes(&silence(5.0))).expect("append");
+        let quiet = start(&db, directory.path(), None, "it", "").expect("start");
+        append(&db, directory.path(), &quiet.id, &bytes(&silence(5.0))).expect("append");
         assert!(matches!(
             transcribe(
+                &db,
                 directory.path(),
                 &quiet.id,
                 &provider,
@@ -771,6 +1195,7 @@ mod tests {
         // Annullata prima di iniziare.
         assert!(matches!(
             transcribe(
+                &db,
                 directory.path(),
                 &recording.id,
                 &provider,

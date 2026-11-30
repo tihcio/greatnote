@@ -10,9 +10,14 @@ export interface Recording {
   note_id: string | null;
   started_at: string;
   duration_seconds: number;
+  size_bytes: number;
   transcribed: boolean;
   language: string;
   terms: string;
+  /** Conclusa: si sincronizza. */
+  finished: boolean;
+  /** L'audio completo è su questo dispositivo. */
+  audio_available: boolean;
 }
 
 export interface TranscriptSegment {
@@ -74,6 +79,9 @@ function newRequestId() {
 
 interface MeetingRecorderProps {
   noteId: string | null;
+  /** Registrazione salvata da trascrivere subito (dalla pagina
+   * "Registrazioni"): il microfono non viene aperto. */
+  initialTranscription?: Recording | null;
   /** Inserisce la trascrizione nella nota (aprendola se serve). */
   onTranscript: (noteId: string | null, startedAt: string, segments: TranscriptSegment[]) => Promise<void>;
   /** Riassunto o azioni sulla trascrizione appena inserita. */
@@ -94,6 +102,7 @@ interface MeetingRecorderProps {
  */
 export default function MeetingRecorder({
   noteId,
+  initialTranscription = null,
   onTranscript,
   onAi,
   onRecordingChange,
@@ -229,7 +238,13 @@ export default function MeetingRecorder({
 
   useEffect(() => {
     void loadSaved();
-    void openMicrophone("");
+    if (initialTranscription) {
+      recordingRef.current = null;
+      setRecording(initialTranscription);
+      void transcribeRef.current(initialTranscription);
+    } else {
+      void openMicrophone("");
+    }
     return () => {
       releaseMicrophone();
       onRecordingChange(null);
@@ -327,6 +342,9 @@ export default function MeetingRecorder({
       void loadSaved();
     }
   };
+
+  const transcribeRef = useRef(transcribe);
+  transcribeRef.current = transcribe;
 
   const stop = async () => {
     const current = recordingRef.current;
@@ -552,10 +570,21 @@ export default function MeetingRecorder({
                   {item.transcribed ? ` · ${t.recorderTranscribedBadge}` : ""}
                 </span>
                 <span className="ai-inline-actions">
-                  <button className="text-button" onClick={() => void transcribe(item)} type="button">
+                  {!item.audio_available && <span className="data-hint">{t.recordingsAudioPending}</span>}
+                  <button
+                    className="text-button"
+                    disabled={!item.audio_available}
+                    onClick={() => void transcribe(item)}
+                    type="button"
+                  >
                     {t.recorderTranscribe}
                   </button>
-                  <button className="text-button" onClick={() => void exportAudio(item)} type="button">
+                  <button
+                    className="text-button"
+                    disabled={!item.audio_available}
+                    onClick={() => void exportAudio(item)}
+                    type="button"
+                  >
                     {t.recorderExport}
                   </button>
                   <button className="text-button" onClick={() => void deleteAudio(item)} type="button">

@@ -74,6 +74,26 @@ pub fn enable_media_stream(app: &AppHandle) {
     let _ = app;
 }
 
+/// All'avvio: importa le registrazioni del vecchio formato (metadati in un
+/// file JSON) e conclude quelle interrotte da una chiusura inattesa.
+/// Un errore non blocca l'avvio: le registrazioni restano sul disco.
+pub fn prepare_recordings(app: &AppHandle) {
+    let database = app.state::<Database>();
+    let Ok(directory) = data_directory(&database) else {
+        return;
+    };
+    match meeting::import_legacy(&database, &directory) {
+        Ok(0) => {}
+        Ok(imported) => tracing::info!(imported, "registrazioni portate nel database"),
+        Err(error) => tracing::warn!("registrazioni del vecchio formato non importate: {error}"),
+    }
+    match meeting::finish_interrupted(&database, &directory) {
+        Ok(0) => {}
+        Ok(finished) => tracing::info!(finished, "registrazioni interrotte concluse"),
+        Err(error) => tracing::warn!("registrazioni interrotte non concluse: {error}"),
+    }
+}
+
 /// Consente il microfono finché il pannello della registrazione è aperto.
 #[tauri::command]
 pub fn allow_microphone(allowed: bool) {
@@ -90,6 +110,7 @@ pub fn start_recording(
 ) -> CommandResult<Recording> {
     let directory = data_directory(&database)?;
     let recording = meeting::start(
+        &database,
         &directory,
         note_id.as_deref(),
         language.as_deref().unwrap_or("it"),
@@ -115,17 +136,95 @@ pub fn append_recording(
         .decode(data.as_bytes())
         .map_err(|_| message(meeting::MeetingError::InvalidAudio))?;
     let directory = data_directory(&database)?;
-    meeting::append(&directory, &id, &pcm).map_err(message)
+    meeting::append(&database, &directory, &id, &pcm).map_err(message)
 }
 
 #[tauri::command]
 pub fn list_recordings(database: State<'_, Database>) -> CommandResult<Vec<Recording>> {
-    meeting::list(&data_directory(&database)?).map_err(message)
+    meeting::list(&database, &data_directory(&database)?).map_err(message)
+}
+
+/// Conclude una registrazione fermata: da qui l'audio si sincronizza.
+#[tauri::command]
+pub fn finish_recording(database: State<'_, Database>, id: String) -> CommandResult<Recording> {
+    meeting::finish(&database, &data_directory(&database)?, &id).map_err(message)
+}
+
+/// Stato della nota collegata a una registrazione.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingNoteState {
+    /// Registrazione senza nota.
+    None,
+    Active,
+    Archived,
+    Trash,
+    /// La nota non esiste più su questo dispositivo.
+    Missing,
+}
+
+/// Registrazione con il titolo e lo stato della nota collegata (pagina
+/// "Registrazioni" delle impostazioni).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RecordingEntry {
+    #[serde(flatten)]
+    pub recording: Recording,
+    pub note_title: Option<String>,
+    pub note_state: RecordingNoteState,
+}
+
+#[tauri::command]
+pub fn recordings_overview(database: State<'_, Database>) -> CommandResult<Vec<RecordingEntry>> {
+    let recordings = meeting::list(&database, &data_directory(&database)?).map_err(message)?;
+    recordings
+        .into_iter()
+        .map(|recording| {
+            let presence = match recording.note_id.as_deref() {
+                Some(id) => Some(database.note_presence(id).map_err(message)?),
+                None => None,
+            };
+            let (note_title, note_state) = match presence {
+                None => (None, RecordingNoteState::None),
+                Some(None) => (None, RecordingNoteState::Missing),
+                Some(Some(note)) => {
+                    let state = if note.trashed {
+                        RecordingNoteState::Trash
+                    } else if note.archived {
+                        RecordingNoteState::Archived
+                    } else {
+                        RecordingNoteState::Active
+                    };
+                    (Some(note.title), state)
+                }
+            };
+            Ok(RecordingEntry {
+                recording,
+                note_title,
+                note_state,
+            })
+        })
+        .collect()
+}
+
+/// Collega la registrazione a un'altra nota, che deve esistere e non essere
+/// nel cestino.
+#[tauri::command]
+pub fn assign_recording(
+    database: State<'_, Database>,
+    id: String,
+    note_id: String,
+) -> CommandResult<Recording> {
+    match database.note_presence(&note_id).map_err(message)? {
+        Some(note) if !note.trashed => {}
+        _ => return Err(message(greatnote_core::storage::StorageError::NoteNotFound)),
+    }
+    meeting::assign_note(&database, &data_directory(&database)?, &id, Some(&note_id))
+        .map_err(message)
 }
 
 #[tauri::command]
 pub fn delete_recording(database: State<'_, Database>, id: String) -> CommandResult<()> {
-    meeting::delete(&data_directory(&database)?, &id).map_err(message)?;
+    meeting::delete(&database, &data_directory(&database)?, &id).map_err(message)?;
     tracing::info!("registrazione eliminata");
     Ok(())
 }
@@ -139,7 +238,8 @@ pub async fn export_recording(
     file_name: String,
 ) -> CommandResult<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let directory = data_directory(&app.state::<Database>())?;
+        let database = app.state::<Database>();
+        let directory = data_directory(&database)?;
         let name = format!(
             "{}.wav",
             greatnote_core::transfer::sanitize_file_name(&file_name, "riunione")
@@ -150,7 +250,7 @@ pub async fn export_recording(
         let Some(output) = file_access::pick_output(&app, builder, "wav")? else {
             return Ok(None);
         };
-        meeting::wav_file(&directory, &id, output.path()).map_err(message)?;
+        meeting::wav_file(&database, &directory, &id, output.path()).map_err(message)?;
         output.finish(&app).map(Some)
     })
     .await
