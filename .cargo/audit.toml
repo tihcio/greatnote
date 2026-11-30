@@ -9,4 +9,11 @@ ignore = [
     # Greatnote usa age solo con passphrase (scrypt + ChaCha20-Poly1305): non
     # esegue aritmetica P-256 su segreti. Da ricontrollare a ogni rilascio.
     "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1.3: errore nella moltiplicazione scalare del
+    # backend AVX-512 (corretto in 5.1.0, uscita il 2026-11-29). Arriva da
+    # age 0.12.1 -> x25519-dalek 2.0.1, ultima versione di age, che non ha
+    # ancora una versione su curve25519-dalek 5. Greatnote usa age solo con
+    # passphrase (age::scrypt): nessuna chiave X25519, quindi nessuna
+    # moltiplicazione scalare su curve25519. Da ricontrollare a ogni rilascio.
+    "RUSTSEC-2026-0620",
 ]
