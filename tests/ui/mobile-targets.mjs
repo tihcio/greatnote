@@ -184,11 +184,19 @@ try {
   await openDrawer();
   await page.click(".sidebar-data-button");
   await check("impostazioni");
-  for (const section of ["Barra laterale", "Note ed editor", "Integrazioni", "Sincronizzazione", "Dati"]) {
-    await clickText(".settings-nav-item", section);
+  // Su mobile le sezioni sono un elenco: si entra in una e si torna indietro.
+  for (const section of ["Generali", "Barra laterale", "Note ed editor", "Integrazioni", "Sincronizzazione", "Dati"]) {
+    await clickText(".settings-mobile-row", section);
     await check(`impostazioni: ${section.toLowerCase()}`);
+    await page.click(".settings-mobile-back");
+    await pause(250);
   }
+  // Il tasto Indietro (Esc) da una sezione torna all'elenco, non chiude.
+  await clickText(".settings-mobile-row", "Dati");
   await escape();
+  if (!(await page.$(".settings-mobile-list"))) throw new Error("Indietro non torna all'elenco delle impostazioni");
+  await escape();
+  if (await page.$(".settings-mobile")) throw new Error("Indietro dall'elenco non chiude le impostazioni");
 } catch (error) {
   await page.screenshot({ path: resolve(root, "target/mobile-targets-error.png") });
   throw error;

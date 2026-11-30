@@ -291,7 +291,7 @@ export default function App() {
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [aiProgress, setAiProgress] = useState<IndexProgress | null>(null);
   const [aiTransform, setAiTransform] = useState<AiTransformRequest | null>(null);
@@ -2463,9 +2463,10 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Funzioni AI (facoltative): ogni proposta passa da un'anteprima.
 
-  const openSettings = (section: SettingsSection = "general") => {
+  // Senza sezione: elenco delle sezioni su mobile, "Generali" sul desktop.
+  const openSettings = (section?: SettingsSection) => {
     setMobileDrawerOpen(false);
-    setSettingsSection(section);
+    setSettingsSection(section ?? null);
     setIsSettingsOpen(true);
   };
 
@@ -2678,7 +2679,7 @@ export default function App() {
     selectTab: (id) => void selectTab(id),
     closeTab: () => void closeTab(),
     minimize: () => void invoke("minimize_window"),
-    openSettings: () => openSettings("general"),
+    openSettings: () => openSettings(),
     openAssistant: () => void openWorkspace("assistant"),
     aiItems: aiItems(),
     checkIntegrity: () => openDataDialog("integrity"),
