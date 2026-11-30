@@ -875,7 +875,10 @@ Cosa succede:
 - **Frequenza:** la sincronizzazione avviene ogni 2 minuti, all'avvio e con
   **Sincronizza ora**. In basso a destra, accanto a «Salvato sul
   dispositivo», vedi l'ultimo orario («Sincronizzato 10:42») o un
-  eventuale errore; cliccandolo apri le impostazioni.
+  eventuale errore; cliccandolo apri le impostazioni. Mentre sincronizza,
+  l'indicatore nella barra laterale e le impostazioni mostrano a che punto è:
+  ricezione delle modifiche, applicazione («3 di 10»), invio e download
+  degli allegati, con una barra di avanzamento.
 - **Cosa si sincronizza:** note, taccuini, spazi, tag, allegati (anche il
   testo letto dalle immagini), collegamenti, attività, eventi del
   calendario di Greatnote, promemoria, modelli e cestino.
@@ -930,7 +933,11 @@ sono grandi e quando cambiano.
 3. Sugli altri dispositivi, alla sincronizzazione successiva compare **Serve
    la passphrase**: inseriscila e premi **Sblocca**. Su ogni dispositivo
    Greatnote conserva solo la chiave della libreria, nel portachiavi del
-   sistema; la passphrase non viene salvata da nessuna parte.
+   sistema; la passphrase non viene salvata da nessuna parte. Agli avvii
+   successivi la chiave viene ripresa da lì, senza chiedere nulla: la
+   passphrase serve di nuovo solo se disattivi la sincronizzazione, scolleghi
+   Dropbox o cambi libreria. Se all'accesso al computer il portachiavi non è
+   ancora pronto, Greatnote riprova da solo invece di chiederla.
 
 Da sapere:
 

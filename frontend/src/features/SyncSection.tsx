@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isMobile } from "../app/platform";
@@ -52,9 +52,35 @@ export interface SyncView {
   /** Questa versione include il collegamento a Dropbox. */
   dropbox_available: boolean;
   connecting: boolean;
+  /** Avanzamento della sincronizzazione in corso. */
+  progress: SyncProgress | null;
+}
+
+export type SyncPhase = "reading" | "applying" | "sending" | "attachments";
+
+/** Fase e conteggi; `total` 0 se non è noto (lettura). */
+export interface SyncProgress {
+  phase: SyncPhase;
+  done: number;
+  total: number;
 }
 
 export const SYNC_FINISHED_EVENT = "sync-finished";
+export const SYNC_PROGRESS_EVENT = "sync-progress";
+
+/** Testo dell'avanzamento, per l'indicatore e le impostazioni. */
+export function syncProgressLabel(progress: SyncProgress): string {
+  switch (progress.phase) {
+    case "reading":
+      return t.syncProgressReading(progress.done);
+    case "applying":
+      return t.syncProgressApplying(progress.done, progress.total);
+    case "sending":
+      return t.syncProgressSending(Math.min(progress.done + 1, progress.total), progress.total);
+    case "attachments":
+      return t.syncProgressAttachments(Math.min(progress.done + 1, progress.total), progress.total);
+  }
+}
 
 /** Lunghezza minima della passphrase (come in `sync/crypto.rs`). */
 const MIN_SYNC_PASSPHRASE = 12;
@@ -138,6 +164,9 @@ interface SyncSectionProps {
  */
 export default function SyncSection({ onOpenNote }: SyncSectionProps) {
   const [view, setView] = useState<SyncView | null>(null);
+  // Ultimo stato, per gli ascoltatori degli eventi (che non vanno ricreati).
+  const viewRef = useRef<SyncView | null>(null);
+  viewRef.current = view;
   const [folder, setFolder] = useState("");
   const [deviceName, setDeviceName] = useState("");
   const [transport, setTransport] = useState<SyncTransport>("dropbox");
@@ -177,13 +206,25 @@ export default function SyncSection({ onOpenNote }: SyncSectionProps) {
       }
     });
     let stop: (() => void) | null = null;
+    let stopProgress: (() => void) | null = null;
     let cancelled = false;
     void listen(SYNC_FINISHED_EVENT, () => void load()).then((unlisten) =>
       cancelled ? unlisten() : (stop = unlisten),
     );
+    void listen<SyncProgress>(SYNC_PROGRESS_EVENT, (event) => {
+      // Il primo avanzamento arriva a libreria aperta: se la finestra mostra
+      // ancora «serve la passphrase» o la cifratura in attesa, si rilegge
+      // subito lo stato invece di aspettare la fine (che può durare minuti).
+      const current = viewRef.current;
+      if (current && (current.passphrase_required || (current.settings.encrypted && !current.encrypted))) {
+        void load();
+      }
+      setView((previous) => (previous ? { ...previous, running: true, progress: event.payload } : previous));
+    }).then((unlisten) => (cancelled ? unlisten() : (stopProgress = unlisten)));
     return () => {
       cancelled = true;
       stop?.();
+      stopProgress?.();
     };
   }, [load]);
 
@@ -488,6 +529,16 @@ export default function SyncSection({ onOpenNote }: SyncSectionProps) {
               )}
             </div>
           </>
+        )}
+        {enabled && view.running && view.progress && (
+          <div aria-live="polite" className="sync-progress" role="status">
+            <span>{syncProgressLabel(view.progress)}</span>
+            {view.progress.total > 0 ? (
+              <progress max={view.progress.total} value={view.progress.done} />
+            ) : (
+              <progress />
+            )}
+          </div>
         )}
         {enabled && (
           <dl className="sync-facts">

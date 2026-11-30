@@ -55,7 +55,12 @@ dettati lettera per lettera.
     tempi di ogni frase (`--output-json`).
   - Annullare chiude il processo, che come i server di llama.cpp si chiude
     anche se l'app termina in modo anomalo.
-  - Vengono usati tutti i core del processore meno due.
+  - Thread: metà dei core logici, lasciandone sempre almeno due liberi, al
+    massimo 8 (oltre, Whisper non accelera). Il processo ha priorità bassa
+    (`nice 10` su Linux, «sotto la norma» su Windows), così una trascrizione
+    lunga non rallenta l'interfaccia. Dalla 0.2.18: la 0.2.17 usava tutti i
+    core meno due, e su un portatile con 20 thread il sistema diventava
+    lento.
 - **Modelli nel catalogo**, con un nuovo campo `engine`
   (`llama`/`whisper`) e il file VAD come accessorio. Download, ripresa,
   verifica dell'impronta ed eliminazione sono gli stessi degli altri

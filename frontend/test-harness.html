@@ -85,7 +85,7 @@
       let syncView = {
         settings: { enabled: false, transport: "folder", folder: "", dropbox_account: "", device_name: "", encrypted: false }, device_id: null,
         encrypted: false, passphrase_required: false, last_sync_at: null, last_error: null, pending_changes: 0, missing_attachments: 0, running: false,
-        dropbox_available: true, connecting: false, default_device_name: "postazione-prova",
+        dropbox_available: true, connecting: false, progress: null, default_device_name: "postazione-prova",
         devices: [
           { device_id: "d-1", name: "postazione-prova", applied_seq: 1, last_seen_at: now, this_device: true },
           { device_id: "d-2", name: "Portatile", applied_seq: 3, last_seen_at: now, this_device: false },

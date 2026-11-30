@@ -483,6 +483,11 @@ cartella condivisa temporanea):
     fermate dal formato;
   - cambio di passphrase: chi ha la chiave continua, un nuovo dispositivo
     usa la passphrase nuova.
+- **Avanzamento (`progress_reports_each_phase_with_consistent_counts`):**
+  fasi di invio su chi esporta, lettura e applicazione su chi riceve, con
+  conteggi crescenti e l'applicazione che arriva al totale. Interfaccia:
+  `sincronizzazione-avanzamento` controlla testo e barra nelle impostazioni
+  e nella barra laterale.
 - **Istantanee (`snapshot`, ADR 0033):** con soglie ridotte nei test, una
   storia di molti lotti con taccuino, tag, allegato e nota eliminata
   definitivamente produce istantanee (al massimo 2 per dispositivo). I
