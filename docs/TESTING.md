@@ -238,11 +238,14 @@ ai_live claude_code_reads -- --ignored --nocapture`.
   immagine (PDF sintetici generati nel test); file non PDF, senza struttura
   o con flussi oltre il budget di decompressione diventano errori, senza
   panic (i PDF protetti da password non hanno ancora un test);
+- `pdf_text::compose`: pagina in stile MRC (sfondo JPEG dentro Flate,
+  maschera CCITT G4 nera, maschera 1 bit grezza grigia) ricomposta con
+  dimensioni e pixel attesi; immagini ruotate o JBIG2 senza risultato;
 - `ocr`: lettura in background come `spawn_pdf_text_worker` (PDF completo,
   con pagine scansionate, illeggibile), testo ricercabile e usato
   dall'assistente anche se parziale, PDF con pagine scansionate tra quelli
   da leggere con l'OCR, una lettura completa mai sovrascritta dal
-  background;
+  background; PDF rimasti «letti» senza testo rimessi in coda;
 - interfaccia (`testo-del-pdf`): un PDF letto in parte mostra solo «Leggi
   le pagine scansionate» e il riepilogo parziale; dopo la lettura il motore
   `PDF + …` e «Rileggi il testo».

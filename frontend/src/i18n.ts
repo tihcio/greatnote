@@ -1318,7 +1318,7 @@ const messages = {
     aiStatusError: (message: string) => `Impossibile leggere le impostazioni AI: ${message}`,
     imageTextTitle: "Testo nelle immagini e nei PDF",
     imageTextIntro:
-      "Greatnote può leggere il testo delle immagini allegate (scontrini, lavagne, documenti fotografati): diventa ricercabile e l'assistente AI lo usa per rispondere. Per le immagini senza testo il modello AI salva una breve descrizione. Il testo dei PDF si legge da solo, sul dispositivo e senza AI; le pagine scansionate si leggono come le immagini, al massimo 50 per PDF.",
+      "Greatnote può leggere il testo delle immagini allegate (scontrini, lavagne, documenti fotografati): diventa ricercabile e l'assistente AI lo usa per rispondere. Per le immagini senza testo il modello AI salva una breve descrizione. Il testo dei PDF si legge da solo, sul dispositivo e senza AI; le pagine scansionate si leggono come le immagini, al massimo 200 per PDF.",
     imageTextEngine: "Motore di lettura",
     imageTextEngineAi: "Modello AI con visione (il provider scelto sopra; con un server remoto l'immagine viene inviata)",
     imageTextEngineTesseract: (version: string, languages: string) =>
@@ -2922,7 +2922,7 @@ const messages = {
     aiStatusError: (message: string) => `Cannot read AI settings: ${message}`,
     imageTextTitle: "Text in images and PDFs",
     imageTextIntro:
-      "Greatnote can read the text in attached images (receipts, whiteboards, photographed documents): it becomes searchable and the AI assistant uses it to answer. For images without text the AI model stores a short description. PDF text is read automatically, on the device and without AI; scanned pages are read like images, up to 50 per PDF.",
+      "Greatnote can read the text in attached images (receipts, whiteboards, photographed documents): it becomes searchable and the AI assistant uses it to answer. For images without text the AI model stores a short description. PDF text is read automatically, on the device and without AI; scanned pages are read like images, up to 200 per PDF.",
     imageTextEngine: "Reading engine",
     imageTextEngineAi: "AI model with vision (the provider chosen above; with a remote server the image is sent)",
     imageTextEngineTesseract: (version: string, languages: string) =>

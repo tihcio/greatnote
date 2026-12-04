@@ -1,6 +1,6 @@
 [package]
 name = "greatnote-core"
-version = "0.2.22"
+version = "0.2.23"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Local-first domain and SQLite storage for Greatnote"
@@ -29,6 +29,9 @@ quick-xml = "0.42"
 pdf-extract = "0.12.1"
 # Decompressione con limite dei flussi dei PDF (già usata da zip e lopdf).
 flate2 = "1"
+# Maschere CCITT (fax) delle pagine scansionate da ricomporre per l'OCR
+# (MIT, progetto pdf-rs; già nel lockfile tramite tiff).
+fax = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 rusqlite = { version = "0.42", features = ["bundled", "functions"] }
 scraper = { version = "0.27", default-features = false }

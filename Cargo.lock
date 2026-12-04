@@ -2059,11 +2059,12 @@ dependencies = [
 
 [[package]]
 name = "greatnote-core"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "age",
  "base64 0.22.1",
  "chacha20poly1305",
+ "fax",
  "flate2",
  "hmac 0.12.1",
  "image",
@@ -2091,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "greatnote-desktop"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "android-native-keyring-store",
  "base64 0.22.1",

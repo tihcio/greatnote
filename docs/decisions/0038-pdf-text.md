@@ -47,9 +47,20 @@ Vincoli:
 - **Pagine scansionate con l'OCR esistente.** «Leggi le pagine
   scansionate», la lettura di tutti gli allegati e la lettura automatica
   all'allegato passano ogni pagina senza testo (meno di 20 caratteri
-  alfanumerici) al motore configurato, come un'immagine. Si usa l'immagine
-  più grande della pagina: JPEG così com'è, immagini 8 bit grigie o RGB non
-  compresse o Flate convertite in PNG. Al massimo 50 pagine per PDF.
+  alfanumerici) al motore configurato, come un'immagine. Al massimo 200
+  pagine per PDF.
+  - Pagina fatta di una sola immagine: passata così com'è se JPEG, oppure
+    convertita in PNG se 8 bit grigia o RGB, non compressa o Flate.
+  - Pagina composta da più immagini, o in un formato che va decodificato
+    (CCITT): viene ricomposta come la disegna un lettore PDF, in scala di
+    grigi a 300 dpi (`pdf_text/compose.rs`). È il caso degli scanner che
+    comprimono con MRC: uno sfondo JPEG (anche dentro Flate) e il testo in
+    maschere CCITT G4 colorate, ognuna nella sua posizione. Nessuna delle
+    immagini, da sola, contiene la pagina leggibile.
+  - Il compositore gestisce le trasformazioni senza rotazione, il colore
+    di riempimento delle maschere, i form XObject annidati (fino a 4
+    livelli), JPEG, CCITT G3 (1D) e G4 (crate `fax`, MIT, già nel lockfile
+    tramite `tiff`), pixel grezzi o Flate a 1 o 8 bit.
 - **Difese contro PDF ostili.**
   - Prima dell'analisi, tutti i flussi Flate vengono decompressi con un
     budget complessivo di 256 MiB, contro le «zip bomb».
@@ -76,8 +87,12 @@ Vincoli:
 - Layout a colonne e tabelle possono uscire con un ordine di lettura
   imperfetto; per la ricerca e l'assistente basta di solito.
 - Pagine scansionate con immagini in formati non supportati (JBIG2,
-  JPEG 2000, CCITT, 16 bit, CMYK) o composte da più strisce restano non
-  lette.
+  JPEG 2000, CCITT G3 bidimensionale, 16 bit, spazi colore indicizzati) o
+  ruotate restano non lette. Se nessuna pagina scansionata si può preparare,
+  la lettura finisce con un errore visibile invece che con un testo vuoto.
+- Nella 0.2.22 il compositore mancava, e le pagine MRC davano un PDF
+  «letto» senza testo. Questi PDF vengono rimessi automaticamente tra
+  quelli da leggere (`reset_empty_pdf_readings`).
 - PDF cifrati con password vuota: i loro flussi vengono decifrati dalla
   libreria e non passano per il budget di decompressione; restano il
   limite di tempo e il limite di 25 MiB degli allegati.

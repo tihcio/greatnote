@@ -1189,6 +1189,20 @@ fn read_text_of(
         }
     }
     let text = content.text_with(&|number| read.get(&number).cloned());
+    // Pagine scansionate di cui non si è potuta preparare l'immagine: meglio
+    // un errore visibile che un PDF «letto» senza testo.
+    if text.trim().is_empty()
+        && content.pages_without_text() > 0
+        && content.pages.iter().all(|page| page.image.is_none())
+    {
+        return Ok((
+            Err(AiError::Ocr(greatnote_core::tr!(
+                "le pagine scansionate del PDF sono in un formato immagine non supportato",
+                "the scanned pages of the PDF use an unsupported image format"
+            ))),
+            pdf_text::ENGINE.to_owned(),
+        ));
+    }
     let engine = match engine {
         Some(name) => format!("{} + {name}", pdf_text::ENGINE),
         None => pdf_text::ENGINE.to_owned(),
@@ -1456,6 +1470,7 @@ pub fn spawn_pdf_text_worker(app: &AppHandle) {
 fn read_pending_pdfs(app: &AppHandle) -> CommandResult<()> {
     let database = app.state::<Database>();
     let directory = data_directory(&database)?;
+    database.reset_empty_pdf_readings().map_err(message)?;
     let pending = database.pdfs_without_text(1_000).map_err(message)?;
     let mut read = 0;
     for attachment_id in pending {
@@ -1463,9 +1478,17 @@ fn read_pending_pdfs(app: &AppHandle) -> CommandResult<()> {
         let Ok(pdf) = database.attachment_for_text(&attachment_id, &directory) else {
             continue;
         };
-        let outcome = pdf_text::read(&pdf.bytes, false).map(|content| {
+        let outcome = pdf_text::read(&pdf.bytes, false).and_then(|content| {
+            // Senza pagine non c'è nulla da leggere: non va segnato come letto
+            // (sarebbe rimesso in coda da `reset_empty_pdf_readings`).
+            if content.pages.is_empty() {
+                return Err(pdf_text::PdfError::Unreadable(greatnote_core::tr!(
+                    "nessuna pagina",
+                    "no pages"
+                )));
+            }
             let complete = content.pages_without_text() == 0;
-            (content.text_with(&|_| None), complete)
+            Ok((content.text_with(&|_| None), complete))
         });
         let stored = match &outcome {
             Ok((text, complete)) => {

@@ -108,6 +108,10 @@ con la sincronizzazione):
   residuo: i loro flussi, decifrati dalla libreria, non passano per il
   budget di decompressione (restano il limite di tempo e i 25 MiB degli
   allegati);
+- pagine scansionate ricomposte per l'OCR: al massimo 60 milioni di pixel
+  per immagine, 128 MiB decompressi per immagine, una tela di 30 milioni di
+  pixel, 2000 immagini disegnate per pagina, form annidati fino a 4
+  livelli;
 - il testo estratto è un dato: l'assistente non segue istruzioni contenute
   nel PDF.
 

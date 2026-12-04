@@ -492,7 +492,8 @@ funzione). Diventa ricercabile e l'assistente AI lo usa per rispondere; lo
 vedi aprendo **Testo letto** sotto il PDF. Se il PDF contiene pagine
 scansionate, il pannello mostra **Leggi le pagine scansionate**: le pagine
 senza testo vengono lette con il motore scelto per le immagini (al massimo
-50 per PDF). I PDF protetti da password di apertura non si possono leggere.
+200 per PDF), anche quando lo scanner ha salvato sfondo e testo come
+immagini separate. I PDF protetti da password di apertura non si possono leggere.
 
 ## Testo cifrato con password
 

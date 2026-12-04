@@ -462,6 +462,21 @@ impl Database {
         Ok(updated)
     }
 
+    /// Rimette tra quelli da leggere i PDF segnati come letti senza testo
+    /// dalla 0.2.22: pagine scansionate composte da più immagini o in CCITT
+    /// non venivano preparate per l'OCR e la lettura finiva vuota. Un PDF
+    /// con testo in ogni pagina non può dare un risultato vuoto.
+    pub fn reset_empty_pdf_readings(&self) -> Result<usize, StorageError> {
+        Ok(self.connection()?.execute(
+            "UPDATE attachments
+             SET ocr_status = NULL, ocr_engine = NULL, ocr_error = NULL, ocr_at = NULL
+             WHERE mime_type = 'application/pdf' AND deleted_at IS NULL
+               AND ocr_status = 'done' AND ocr_engine = ?1
+               AND (ocr_text IS NULL OR ocr_text = '')",
+            [crate::pdf_text::ENGINE],
+        )?)
+    }
+
     /// PDF delle note attive di cui non è mai stato letto il testo (appena
     /// allegati, importati o presenti prima di questa funzione).
     pub fn pdfs_without_text(&self, limit: u32) -> Result<Vec<String>, StorageError> {
@@ -766,6 +781,22 @@ mod tests {
             .expect("retrieve");
         assert_eq!(sources.len(), 1);
         assert!(sources[0].text.contains("1200 euro"), "{}", sources[0].text);
+
+        // Un PDF rimasto «letto» senza testo (0.2.22, pagine non preparate
+        // per l'OCR) torna da leggere; uno letto con testo no.
+        let scan = crate::pdf_text::tests::pdf(&[None]);
+        let empty = database
+            .add_attachment(&note.id, "scansione.pdf", &scan, directory.path())
+            .expect("pdf");
+        database
+            .store_image_text(&empty.id, Ok(""), crate::pdf_text::ENGINE)
+            .expect("empty");
+        assert_eq!(database.reset_empty_pdf_readings().expect("reset"), 1);
+        assert_eq!(
+            database.pdfs_without_text(10).expect("pending"),
+            vec![empty.id.clone()]
+        );
+        assert_eq!(database.reset_empty_pdf_readings().expect("again"), 0);
 
         // Una lettura completa (OCR) vince: il background non la sovrascrive.
         database
