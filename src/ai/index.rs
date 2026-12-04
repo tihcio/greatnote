@@ -48,22 +48,25 @@ pub(crate) fn plain_text(content_json: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Colonna SQL (alias `n` per la nota) con il testo letto dalle immagini
-/// allegate, nell'ordine degli allegati: `[nome]` e testo.
+/// Colonna SQL (alias `n` per la nota) con il testo letto dalle immagini e
+/// dai PDF allegati, nell'ordine degli allegati: `[nome]` e testo. Per un
+/// PDF con pagine scansionate non ancora lette (`ocr_status` NULL ma motore
+/// indicato) vale già il testo trovato.
 pub(crate) const IMAGE_TEXT_COLUMN: &str = "(SELECT group_concat(item, char(10) || char(10)) FROM (
          SELECT '[' || a.original_filename || ']' || char(10) || a.ocr_text AS item
          FROM attachments a
-         WHERE a.note_id = n.id AND a.deleted_at IS NULL AND a.ocr_status = 'done'
+         WHERE a.note_id = n.id AND a.deleted_at IS NULL
+           AND (a.ocr_status = 'done' OR (a.ocr_status IS NULL AND a.ocr_engine IS NOT NULL))
            AND a.ocr_text IS NOT NULL AND a.ocr_text != ''
          ORDER BY a.created_at, a.id))";
 
 /// Testo di una nota per l'AI: contenuto e, in coda, il testo delle
-/// immagini allegate. Le posizioni dei frammenti si riferiscono a questo.
+/// immagini e dei PDF allegati. Le posizioni dei frammenti si riferiscono a questo.
 pub(crate) fn ai_text(content_json: &str, image_text: Option<String>) -> String {
     let text = plain_text(content_json);
     match image_text.filter(|images| !images.trim().is_empty()) {
-        Some(images) if text.trim().is_empty() => format!("Testo nelle immagini:\n{images}"),
-        Some(images) => format!("{text}\n\nTesto nelle immagini:\n{images}"),
+        Some(images) if text.trim().is_empty() => format!("Testo degli allegati:\n{images}"),
+        Some(images) => format!("{text}\n\nTesto degli allegati:\n{images}"),
         None => text,
     }
 }

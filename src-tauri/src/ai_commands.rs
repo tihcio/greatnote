@@ -36,6 +36,7 @@ use greatnote_core::{
         MAX_VISION_IMAGE_BYTES, TesseractInfo, is_context_overflow, prepare_for_vision,
         run_tesseract, tesseract_info, vision_prompt, vision_sizes,
     },
+    pdf_text,
     storage::Database,
     time::{self, Zone},
 };
@@ -1119,8 +1120,10 @@ pub async fn image_text_capabilities(app: AppHandle) -> CommandResult<ImageTextC
     .await
 }
 
-/// Legge il testo di un'immagine con il motore scelto. Restituisce l'esito
-/// da salvare (o l'annullamento, che non viene salvato) e il nome del motore.
+/// Legge il testo di un allegato con il motore scelto: un'immagine con
+/// l'OCR; un PDF direttamente, e con l'OCR le sue pagine scansionate.
+/// Restituisce l'esito da salvare (o l'annullamento, che non viene salvato)
+/// e il nome del motore.
 fn read_text_of(
     app: &AppHandle,
     database: &Database,
@@ -1129,9 +1132,79 @@ fn read_text_of(
     cancel: &AtomicBool,
 ) -> CommandResult<(Result<String, AiError>, String)> {
     let directory = data_directory(database)?;
-    let image = database
-        .image_for_ocr(attachment_id, &directory)
+    let attachment = database
+        .attachment_for_text(attachment_id, &directory)
         .map_err(message)?;
+    if attachment.attachment.mime_type != "application/pdf" {
+        return read_image_bytes(
+            app,
+            settings,
+            &attachment.bytes,
+            &attachment.attachment.mime_type,
+            attachment.notebook_id.as_deref(),
+            cancel,
+        );
+    }
+    let content = match pdf_text::read(&attachment.bytes, true) {
+        Ok(content) => content,
+        Err(error) => {
+            return Ok((
+                Err(AiError::Ocr(error.to_string())),
+                pdf_text::ENGINE.to_owned(),
+            ));
+        }
+    };
+    // Pagine scansionate: ognuna con l'OCR, come un'immagine.
+    let mut read = std::collections::HashMap::new();
+    let mut engine = None;
+    for page in content.pages.iter().filter(|page| !page.has_text()) {
+        let Some(image) = &page.image else {
+            continue;
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return Ok((Err(AiError::Cancelled), pdf_text::ENGINE.to_owned()));
+        }
+        let (outcome, name) = read_image_bytes(
+            app,
+            settings,
+            &image.bytes,
+            image.mime,
+            attachment.notebook_id.as_deref(),
+            cancel,
+        )?;
+        match outcome {
+            Ok(text) => {
+                read.insert(page.number, text);
+                engine = Some(name);
+            }
+            Err(AiError::Cancelled) => {
+                return Ok((Err(AiError::Cancelled), pdf_text::ENGINE.to_owned()));
+            }
+            // Una pagina non letta non ferma le altre; se nessuna si legge
+            // l'errore resta sull'allegato.
+            Err(error) if read.is_empty() && content.pages.iter().all(|page| !page.has_text()) => {
+                return Ok((Err(error), name));
+            }
+            Err(error) => tracing::warn!(page = page.number, "pagina del PDF non letta: {error}"),
+        }
+    }
+    let text = content.text_with(&|number| read.get(&number).cloned());
+    let engine = match engine {
+        Some(name) => format!("{} + {name}", pdf_text::ENGINE),
+        None => pdf_text::ENGINE.to_owned(),
+    };
+    Ok((Ok(text), engine))
+}
+
+/// Legge il testo di un'immagine con il motore scelto.
+fn read_image_bytes(
+    app: &AppHandle,
+    settings: &AiSettings,
+    bytes: &[u8],
+    mime_type: &str,
+    notebook_id: Option<&str>,
+    cancel: &AtomicBool,
+) -> CommandResult<(Result<String, AiError>, String)> {
     let timeout = Duration::from_secs(settings.timeout_seconds.into());
     match settings.ocr_engine {
         OcrEngine::Tesseract => {
@@ -1139,13 +1212,13 @@ fn read_text_of(
                 greatnote_core::tr!("Tesseract non è installato: su Fedora `sudo dnf install tesseract tesseract-langpack-ita`, oppure scegli il modello AI", "Tesseract is not installed: on Fedora run `sudo dnf install tesseract tesseract-langpack-ita`, or choose the AI model")
             })?;
             Ok((
-                run_tesseract(&info, &image.bytes, timeout, cancel),
+                run_tesseract(&info, bytes, timeout, cancel),
                 "Tesseract".to_owned(),
             ))
         }
         OcrEngine::Ai => {
             let endpoint = settings.ensure_usable().map_err(message)?;
-            if settings.is_excluded(image.notebook_id.as_deref()) {
+            if settings.is_excluded(notebook_id) {
                 return Err(message(AiError::ExcludedNote));
             }
             let model = if settings.provider == ProviderKind::ClaudeCode {
@@ -1173,14 +1246,13 @@ fn read_text_of(
                 "no attempt"
             )));
             for side in vision_sizes(settings.vision_max_side) {
-                let prepared =
-                    match prepare_for_vision(&image.bytes, &image.attachment.mime_type, side) {
-                        Ok(prepared) => prepared,
-                        Err(error) => {
-                            outcome = Err(error);
-                            break;
-                        }
-                    };
+                let prepared = match prepare_for_vision(bytes, mime_type, side) {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        outcome = Err(error);
+                        break;
+                    }
+                };
                 if prepared.bytes.len() > MAX_VISION_IMAGE_BYTES {
                     outcome = Err(AiError::Ocr(greatnote_core::tr!(
                         "immagine oltre 5 MB anche dopo la riduzione",
@@ -1345,6 +1417,74 @@ pub fn start_image_text_all(
             let _ = app.emit(IMAGE_TEXT_FINISHED_EVENT, finished);
         })
         .map_err(message)?;
+    Ok(())
+}
+
+/// Il testo di un allegato è cambiato senza che l'interfaccia lo chiedesse
+/// (testo dei PDF letto in background): porta l'id della nota.
+pub const ATTACHMENT_TEXT_EVENT: &str = "attachment-text-updated";
+
+static PDF_WORKER_RUNNING: AtomicBool = AtomicBool::new(false);
+static PDF_WORKER_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// Legge in background il testo dei PDF mai letti (appena allegati,
+/// importati, arrivati con la sincronizzazione o presenti prima di questa
+/// funzione). Solo il testo del PDF, sul dispositivo e senza AI: le pagine
+/// scansionate restano da leggere con l'OCR. Se è già in corso, fa un altro
+/// giro alla fine.
+pub fn spawn_pdf_text_worker(app: &AppHandle) {
+    PDF_WORKER_AGAIN.store(true, Ordering::SeqCst);
+    if PDF_WORKER_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("pdf-text-worker".to_owned())
+        .spawn(move || {
+            while PDF_WORKER_AGAIN.swap(false, Ordering::SeqCst) {
+                if let Err(error) = read_pending_pdfs(&app) {
+                    tracing::warn!("testo dei PDF non letto: {error}");
+                }
+            }
+            PDF_WORKER_RUNNING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        PDF_WORKER_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
+
+fn read_pending_pdfs(app: &AppHandle) -> CommandResult<()> {
+    let database = app.state::<Database>();
+    let directory = data_directory(&database)?;
+    let pending = database.pdfs_without_text(1_000).map_err(message)?;
+    let mut read = 0;
+    for attachment_id in pending {
+        // File non ancora arrivato o alterato: si riprova a un altro giro.
+        let Ok(pdf) = database.attachment_for_text(&attachment_id, &directory) else {
+            continue;
+        };
+        let outcome = pdf_text::read(&pdf.bytes, false).map(|content| {
+            let complete = content.pages_without_text() == 0;
+            (content.text_with(&|_| None), complete)
+        });
+        let stored = match &outcome {
+            Ok((text, complete)) => {
+                database.store_pdf_text_layer(&attachment_id, Ok((text, *complete)))
+            }
+            Err(error) => database.store_pdf_text_layer(&attachment_id, Err(&error.to_string())),
+        };
+        match stored {
+            Ok(Some(attachment)) => {
+                read += 1;
+                let _ = app.emit(ATTACHMENT_TEXT_EVENT, attachment.note_id);
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!("testo di un PDF non salvato: {error}"),
+        }
+    }
+    if read > 0 {
+        tracing::info!(read, "testo dei PDF letto");
+    }
     Ok(())
 }
 

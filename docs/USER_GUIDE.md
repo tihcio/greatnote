@@ -485,6 +485,15 @@ Claude Code, che riceve l'immagine) oppure Tesseract installato sul computer
 leggere automaticamente le immagini appena allegate o tutte quelle già
 presenti.
 
+**Testo nei PDF:** il testo dei PDF allegati si legge da solo, sul
+dispositivo e senza AI, pochi istanti dopo averli allegati, importati o
+ricevuti con la sincronizzazione (anche quelli allegati prima di questa
+funzione). Diventa ricercabile e l'assistente AI lo usa per rispondere; lo
+vedi aprendo **Testo letto** sotto il PDF. Se il PDF contiene pagine
+scansionate, il pannello mostra **Leggi le pagine scansionate**: le pagine
+senza testo vengono lette con il motore scelto per le immagini (al massimo
+50 per PDF). I PDF protetti da password di apertura non si possono leggere.
+
 ## Testo cifrato con password
 
 Per proteggere solo una parte di una nota (un PIN, una combinazione, dei

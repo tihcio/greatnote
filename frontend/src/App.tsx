@@ -257,6 +257,25 @@ function RowMenuButton() {
   );
 }
 
+const PDF_MIME = "application/pdf";
+/** Evento di `ai_commands::ATTACHMENT_TEXT_EVENT`, con l'id della nota. */
+const ATTACHMENT_TEXT_EVENT = "attachment-text-updated";
+
+/** Allegati di cui si può leggere il testo (`ocr::has_readable_text`). */
+const hasReadableText = (attachment: Attachment) =>
+  attachment.mime_type.startsWith("image/") || attachment.mime_type === PDF_MIME;
+
+/** PDF di cui è stato letto il testo ma non ancora le pagine scansionate. */
+const partialPdfText = (attachment: Attachment) =>
+  attachment.mime_type === PDF_MIME && !attachment.ocr_status && Boolean(attachment.ocr_engine);
+
+const textActionLabel = (attachment: Attachment) => {
+  if (partialPdfText(attachment)) return t.pdfReadScanned;
+  if (attachment.ocr_status === "done") return t.imageTextReread;
+  if (attachment.ocr_status === "failed") return t.imageTextRetry;
+  return t.imageTextReadAction;
+};
+
 export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -576,6 +595,27 @@ export default function App() {
       });
     return () => {
       cancelled = true;
+    };
+  }, [activeNote?.id, isTrashView]);
+
+  // Testo di un PDF letto in background (appena allegato, importato o
+  // arrivato con la sincronizzazione): aggiorna il pannello allegati.
+  useEffect(() => {
+    if (!isDesktop || !activeNote || isTrashView) return;
+    const noteId = activeNote.id;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void listen<string>(ATTACHMENT_TEXT_EVENT, (event) => {
+      if (event.payload !== noteId) return;
+      void invoke<Attachment[]>("list_note_attachments", { noteId })
+        .then((loaded) => {
+          if (!cancelled) setAttachments(loaded);
+        })
+        .catch(() => undefined);
+    }).then((unlisten) => (cancelled ? unlisten() : (stop = unlisten)));
+    return () => {
+      cancelled = true;
+      stop?.();
     };
   }, [activeNote?.id, isTrashView]);
 
@@ -1479,6 +1519,10 @@ export default function App() {
         if (attachment.mime_type.startsWith("image/")) {
           insertImage(attachment);
           if (aiStatus?.settings.ocr_on_attach) void readImageText(attachment, true);
+        } else if (attachment.mime_type === PDF_MIME && aiStatus?.settings.ocr_on_attach) {
+          // Senza questa opzione il testo del PDF si legge comunque in
+          // background; con l'opzione si leggono anche le pagine scansionate.
+          void readImageText(attachment, true);
         }
       }
       setNoteListVersion((version) => version + 1);
@@ -4101,11 +4145,13 @@ export default function App() {
                                 openContextMenu(event, attachment.original_filename, [
                                   { id: "ctx-open", label: t.openAttachment, run: () => void openAttachment(attachment) },
                                   ...(image
+                                    ? [{ id: "ctx-insert", label: t.insertImageInText, run: () => insertImage(attachment) }]
+                                    : []),
+                                  ...(hasReadableText(attachment)
                                     ? [
-                                        { id: "ctx-insert", label: t.insertImageInText, run: () => insertImage(attachment) },
                                         {
                                           id: "ctx-ocr",
-                                          label: attachment.ocr_status === "done" ? t.imageTextReread : t.imageTextReadAction,
+                                          label: textActionLabel(attachment),
                                           enabled: !readingImages.has(attachment.id),
                                           run: () => void readImageText(attachment),
                                         },
@@ -4132,15 +4178,17 @@ export default function App() {
                                   {attachment.mime_type} · {formatFileSize(attachment.size_bytes)}
                                 </span>
                               </button>
-                              {attachment.mime_type.startsWith("image/") && (
+                              {hasReadableText(attachment) && (
                                 <span className="attachment-image-actions">
-                                  <button
-                                    className="text-button"
-                                    onClick={() => insertImage(attachment)}
-                                    type="button"
-                                  >
-                                    {t.insertImageInText}
-                                  </button>
+                                  {attachment.mime_type.startsWith("image/") && (
+                                    <button
+                                      className="text-button"
+                                      onClick={() => insertImage(attachment)}
+                                      type="button"
+                                    >
+                                      {t.insertImageInText}
+                                    </button>
+                                  )}
                                   {readingImages.has(attachment.id) ? (
                                     <span className="attachment-ocr-status">{t.imageTextReading}</span>
                                   ) : (
@@ -4150,11 +4198,7 @@ export default function App() {
                                       title={attachment.ocr_error ?? undefined}
                                       type="button"
                                     >
-                                      {attachment.ocr_status === "done"
-                                        ? t.imageTextReread
-                                        : attachment.ocr_status === "failed"
-                                          ? t.imageTextRetry
-                                          : t.imageTextReadAction}
+                                      {textActionLabel(attachment)}
                                     </button>
                                   )}
                                 </span>
@@ -4168,12 +4212,17 @@ export default function App() {
                               >
                                 ×
                               </button>
-                              {attachment.ocr_status === "done" && (
+                              {(attachment.ocr_status === "done" || partialPdfText(attachment)) && (
                                 <details className="attachment-ocr-text">
                                   <summary>
-                                    {t.imageTextSummary(attachment.ocr_engine ?? "")}
+                                    {partialPdfText(attachment)
+                                      ? t.pdfTextPartial
+                                      : t.imageTextSummary(attachment.ocr_engine ?? "")}
                                   </summary>
-                                  <pre>{attachment.ocr_text || t.imageTextEmpty}</pre>
+                                  <pre>
+                                    {attachment.ocr_text ||
+                                      (attachment.mime_type === PDF_MIME ? t.pdfTextEmpty : t.imageTextEmpty)}
+                                  </pre>
                                 </details>
                               )}
                             </li>

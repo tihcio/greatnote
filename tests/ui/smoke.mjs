@@ -247,6 +247,26 @@ try {
     const text = await page.$eval(".attachment-ocr-text pre", (element) => element.textContent);
     if (text !== "Totale 37,50") throw new Error(`testo letto: ${text}`);
   });
+  await step("testo-del-pdf", async () => {
+    const pdfRow = async () => {
+      for (const row of await page.$$(".attachment-list li")) {
+        if ((await row.evaluate((element) => element.textContent ?? "")).includes("contratto.pdf")) return row;
+      }
+      throw new Error("PDF non elencato");
+    };
+    let row = await pdfRow();
+    const labels = await row.$$eval(".attachment-image-actions .text-button", (buttons) => buttons.map((button) => button.textContent));
+    if (labels.join("|") !== "Leggi le pagine scansionate") throw new Error(`azioni del PDF: ${labels}`);
+    const summary = await row.$eval(".attachment-ocr-text summary", (element) => element.textContent);
+    if (!summary.includes("pagine scansionate non ancora")) throw new Error(`riepilogo del PDF: ${summary}`);
+    await (await row.$(".attachment-image-actions .text-button")).click();
+    await pause(300);
+    row = await pdfRow();
+    const read = await row.$eval(".attachment-ocr-text summary", (element) => element.textContent);
+    if (!read.includes("PDF + modello-finto")) throw new Error(`dopo la lettura: ${read}`);
+    const button = await row.$eval(".attachment-image-actions .text-button", (element) => element.textContent);
+    if (button !== "Rileggi il testo") throw new Error(`pulsante dopo la lettura: ${button}`);
+  });
   await step("immagine-ridimensiona-e-annota", async () => {
     const frameWidth = () => page.$eval(".note-editor .note-image-frame", (frame) => Math.round(frame.getBoundingClientRect().width));
     await page.hover(".note-editor .note-image-frame");

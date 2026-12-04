@@ -4,6 +4,23 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.22 — 2026-12-04
+
+### Aggiunto
+
+- Ricerca e assistente AI anche nei PDF allegati (ADR 0038). Il testo dei
+  PDF si legge da solo, sul dispositivo e senza AI, appena allegati,
+  importati o arrivati con la sincronizzazione, e anche per quelli già
+  presenti. Le pagine scansionate si leggono con il motore OCR scelto per
+  le immagini («Leggi le pagine scansionate», al massimo 50 per PDF).
+  Analisi protetta contro PDF malformati o ostili (limite di
+  decompressione, limite di tempo, isolamento dei panic).
+
+### Modificato
+
+- Il testo degli allegati passato all'assistente e al server MCP si chiama
+  «Testo degli allegati» invece di «Testo nelle immagini».
+
 ## 0.2.21 — 2026-11-30
 
 ### Aggiunto

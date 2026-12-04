@@ -232,6 +232,21 @@ note senza errori.
 Prova reale facoltativa: `GREATNOTE_OCR_IMAGE=immagine.png cargo test --test
 ai_live claude_code_reads -- --ignored --nocapture`.
 
+## Testo dei PDF
+
+- `pdf_text`: pagine con testo lette, pagine scansionate con la loro
+  immagine (PDF sintetici generati nel test); file non PDF, senza struttura
+  o con flussi oltre il budget di decompressione diventano errori, senza
+  panic (i PDF protetti da password non hanno ancora un test);
+- `ocr`: lettura in background come `spawn_pdf_text_worker` (PDF completo,
+  con pagine scansionate, illeggibile), testo ricercabile e usato
+  dall'assistente anche se parziale, PDF con pagine scansionate tra quelli
+  da leggere con l'OCR, una lettura completa mai sovrascritta dal
+  background;
+- interfaccia (`testo-del-pdf`): un PDF letto in parte mostra solo «Leggi
+  le pagine scansionate» e il riepilogo parziale; dopo la lettura il motore
+  `PDF + …` e «Rileggi il testo».
+
 ## Attività ricorrenti
 
 - regola (`domain::recurrence`): passi giornalieri e settimanali con le date

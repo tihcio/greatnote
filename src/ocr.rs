@@ -1,4 +1,5 @@
-//! Lettura del testo nelle immagini allegate (OCR).
+//! Lettura del testo nelle immagini allegate (OCR) e nei PDF (ADR 0038,
+//! `pdf_text`).
 //!
 //! Due motori: Tesseract installato sul computer (locale, nessun dato
 //! inviato) oppure il modello AI con visione del provider configurato
@@ -326,6 +327,11 @@ pub fn clean_image_text(text: &str) -> String {
     text.chars().take(MAX_IMAGE_TEXT_CHARS).collect()
 }
 
+/// Allegati di cui si può leggere il testo: immagini e PDF.
+pub fn has_readable_text(mime_type: &str) -> bool {
+    mime_type.starts_with("image/") || mime_type == "application/pdf"
+}
+
 /// Immagine da leggere, verificata (hash e dimensione) dal disco.
 pub struct ImageForOcr {
     pub attachment: Attachment,
@@ -360,6 +366,117 @@ impl Database {
             bytes,
             notebook_id: note.notebook_id,
         })
+    }
+
+    /// Allegato di cui leggere il testo: un'immagine o un PDF.
+    pub fn attachment_for_text(
+        &self,
+        attachment_id: &str,
+        data_directory: &std::path::Path,
+    ) -> Result<ImageForOcr, StorageError> {
+        let connection = self.connection()?;
+        let attachment = get_attachment_row(&connection, attachment_id)?
+            .ok_or(StorageError::AttachmentNotFound)?;
+        if !has_readable_text(&attachment.mime_type) {
+            return Err(StorageError::InvalidAttachment(crate::tr_str!(
+                "l'allegato non è un'immagine né un PDF",
+                "the attachment is neither an image nor a PDF"
+            )));
+        }
+        let note = get_note(&connection, &attachment.note_id)?.ok_or(StorageError::NoteNotFound)?;
+        let (_, bytes) = verified_attachment(
+            &connection,
+            &attachment.note_id,
+            attachment_id,
+            data_directory,
+        )?;
+        Ok(ImageForOcr {
+            attachment,
+            bytes,
+            notebook_id: note.notebook_id,
+        })
+    }
+
+    /// Salva il testo letto in background da un PDF, solo se nel frattempo
+    /// nessuno l'ha già letto (una lettura manuale o un altro dispositivo
+    /// vincono sempre). `Ok((testo, completo))`: se tutte le pagine hanno
+    /// testo la lettura è conclusa, altrimenti il testo entra nella ricerca e
+    /// le pagine scansionate restano da leggere con l'OCR. `Err`: PDF
+    /// illeggibile, segnato come non riuscito per non riprovarlo a ogni
+    /// avvio. `None` se il PDF non era più da leggere.
+    pub fn store_pdf_text_layer(
+        &self,
+        attachment_id: &str,
+        outcome: Result<(&str, bool), &str>,
+    ) -> Result<Option<Attachment>, StorageError> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        let Some(attachment) = get_attachment_row(&transaction, attachment_id)? else {
+            return Ok(None);
+        };
+        if attachment.ocr_status.is_some() || attachment.ocr_engine.is_some() {
+            return Ok(None);
+        }
+        let engine = crate::pdf_text::ENGINE;
+        match outcome {
+            Ok((text, complete)) => {
+                let text = clean_image_text(text);
+                let mut search_text = attachment_search_text(
+                    &attachment.original_filename,
+                    &attachment.mime_type,
+                    &[],
+                );
+                if !text.is_empty() {
+                    search_text.push(' ');
+                    search_text.push_str(&text);
+                }
+                let status = complete.then_some("done");
+                transaction.execute(
+                    "UPDATE attachments
+                     SET ocr_text = ?2, ocr_status = ?3, ocr_engine = ?4, ocr_error = NULL,
+                         ocr_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), search_text = ?5
+                     WHERE id = ?1",
+                    params![attachment_id, text, status, engine, search_text],
+                )?;
+                if let Some(note) = get_note(&transaction, &attachment.note_id)? {
+                    sync_search_index(&transaction, &note.id, &note.title, &note.content)?;
+                }
+                transaction.execute(
+                    "DELETE FROM ai_index_notes WHERE note_id = ?1",
+                    [&attachment.note_id],
+                )?;
+            }
+            Err(error) => {
+                let error: String = error.chars().take(1000).collect();
+                transaction.execute(
+                    "UPDATE attachments
+                     SET ocr_status = 'failed', ocr_engine = ?2, ocr_error = ?3,
+                         ocr_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                     WHERE id = ?1",
+                    params![attachment_id, engine, error],
+                )?;
+            }
+        }
+        let updated = get_attachment_row(&transaction, attachment_id)?;
+        transaction.commit()?;
+        Ok(updated)
+    }
+
+    /// PDF delle note attive di cui non è mai stato letto il testo (appena
+    /// allegati, importati o presenti prima di questa funzione).
+    pub fn pdfs_without_text(&self, limit: u32) -> Result<Vec<String>, StorageError> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT a.id FROM attachments a
+             JOIN notes n ON n.id = a.note_id
+             WHERE a.deleted_at IS NULL AND n.deleted_at IS NULL
+               AND a.mime_type = 'application/pdf'
+               AND a.ocr_status IS NULL AND a.ocr_engine IS NULL
+             ORDER BY a.created_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = statement.query_map(params![limit], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Salva il risultato della lettura. Il testo entra nella ricerca e la
@@ -419,8 +536,8 @@ impl Database {
         Ok(updated)
     }
 
-    /// Immagini delle note attive ancora da leggere (o da rileggere dopo un
-    /// errore, se richiesto), dalla più recente.
+    /// Immagini e PDF delle note attive ancora da leggere (o da rileggere
+    /// dopo un errore, se richiesto), dalla più recente.
     pub fn images_without_text(
         &self,
         include_failed: bool,
@@ -431,7 +548,7 @@ impl Database {
             "SELECT a.id FROM attachments a
              JOIN notes n ON n.id = a.note_id
              WHERE a.deleted_at IS NULL AND n.deleted_at IS NULL
-               AND a.mime_type LIKE 'image/%'
+               AND (a.mime_type LIKE 'image/%' OR a.mime_type = 'application/pdf')
                AND (a.ocr_status IS NULL OR (?1 AND a.ocr_status = 'failed'))
              ORDER BY a.created_at DESC
              LIMIT ?2",
@@ -447,7 +564,8 @@ impl Database {
             .query_row(
                 "SELECT count(*) FROM attachments a JOIN notes n ON n.id = a.note_id
                  WHERE a.deleted_at IS NULL AND n.deleted_at IS NULL
-                   AND a.mime_type LIKE 'image/%' AND a.ocr_status IS NULL",
+                   AND (a.mime_type LIKE 'image/%' OR a.mime_type = 'application/pdf')
+                   AND a.ocr_status IS NULL",
                 [],
                 |row| row.get(0),
             )
@@ -549,6 +667,129 @@ mod tests {
             .add_attachment(&note.id, "nota.txt", b"solo testo", directory.path())
             .expect("text");
         assert!(database.image_for_ocr(&text.id, directory.path()).is_err());
+    }
+
+    #[test]
+    fn pdf_text_is_read_in_background_without_overwriting_a_real_reading() {
+        let directory = tempfile::tempdir().expect("directory");
+        let database = Database::open(directory.path().join("gna.sqlite3")).expect("database");
+        let note = database
+            .create_note(
+                "Contratti",
+                &json!({"type": "doc", "content": [{"type": "paragraph"}]}),
+            )
+            .expect("note");
+        let mixed = crate::pdf_text::tests::pdf(&[Some("Canone mensile Zanzibar 1200 euro"), None]);
+        let scanned = database
+            .add_attachment(&note.id, "contratto.pdf", &mixed, directory.path())
+            .expect("pdf");
+        let text_only =
+            crate::pdf_text::tests::pdf(&[Some("Verbale assemblea condominiale Ortensia")]);
+        let complete = database
+            .add_attachment(&note.id, "verbale.pdf", &text_only, directory.path())
+            .expect("pdf");
+        let broken = database
+            .add_attachment(&note.id, "rotto.pdf", b"%PDF-1.4\nrotto", directory.path())
+            .expect("pdf");
+        let mut pending = database.pdfs_without_text(10).expect("pending");
+        pending.sort();
+        let mut expected = vec![scanned.id.clone(), complete.id.clone(), broken.id.clone()];
+        expected.sort();
+        assert_eq!(pending, expected);
+        assert_eq!(database.count_images_without_text().expect("count"), 3);
+
+        // Il lavoro in background, come in `spawn_pdf_text_worker`.
+        for id in &pending {
+            let pdf = database
+                .attachment_for_text(id, directory.path())
+                .expect("bytes");
+            let outcome = crate::pdf_text::read(&pdf.bytes, false).map(|content| {
+                let complete = content.pages_without_text() == 0;
+                (content.text_with(&|_| None), complete)
+            });
+            let stored = match &outcome {
+                Ok((text, complete)) => database.store_pdf_text_layer(id, Ok((text, *complete))),
+                Err(error) => database.store_pdf_text_layer(id, Err(&error.to_string())),
+            };
+            assert!(stored.expect("store").is_some());
+        }
+        assert!(database.pdfs_without_text(10).expect("pending").is_empty());
+
+        let scanned_now = database
+            .attachment_for_text(&scanned.id, directory.path())
+            .expect("scanned")
+            .attachment;
+        assert_eq!(
+            scanned_now.ocr_status, None,
+            "pagine scansionate da leggere"
+        );
+        assert_eq!(
+            scanned_now.ocr_engine.as_deref(),
+            Some(crate::pdf_text::ENGINE)
+        );
+        let complete_now = database
+            .attachment_for_text(&complete.id, directory.path())
+            .expect("complete")
+            .attachment;
+        assert_eq!(complete_now.ocr_status.as_deref(), Some("done"));
+        let broken_now = database
+            .attachment_for_text(&broken.id, directory.path())
+            .expect("broken")
+            .attachment;
+        assert_eq!(broken_now.ocr_status.as_deref(), Some("failed"));
+        // Restano da leggere con l'OCR il PDF con pagine scansionate e, per
+        // un nuovo tentativo, quello illeggibile.
+        assert_eq!(
+            database.images_without_text(false, 10).expect("ocr"),
+            vec![scanned.id.clone()]
+        );
+        assert_eq!(database.count_images_without_text().expect("count"), 1);
+
+        // Il testo, anche parziale, è ricercabile e arriva all'assistente.
+        assert_eq!(
+            database
+                .search_notes("Zanzibar", "all", None, 10, 0)
+                .expect("search")
+                .len(),
+            1
+        );
+        assert_eq!(
+            database
+                .search_notes("Ortensia", "all", None, 10, 0)
+                .expect("search")
+                .len(),
+            1
+        );
+        let settings = crate::ai::settings::AiSettings::default();
+        let sources = database
+            .ai_retrieve(&settings, "Quanto è il canone Zanzibar?", None)
+            .expect("retrieve");
+        assert_eq!(sources.len(), 1);
+        assert!(sources[0].text.contains("1200 euro"), "{}", sources[0].text);
+
+        // Una lettura completa (OCR) vince: il background non la sovrascrive.
+        database
+            .store_image_text(
+                &scanned.id,
+                Ok("Canone 1200 euro\nFirma"),
+                "PDF + Tesseract",
+            )
+            .expect("ocr");
+        assert!(
+            database
+                .store_pdf_text_layer(&scanned.id, Ok(("vecchio", false)))
+                .expect("late")
+                .is_none()
+        );
+        let final_state = database
+            .attachment_for_text(&scanned.id, directory.path())
+            .expect("final")
+            .attachment;
+        assert_eq!(final_state.ocr_status.as_deref(), Some("done"));
+        assert_eq!(
+            final_state.ocr_text.as_deref(),
+            Some("Canone 1200 euro\nFirma")
+        );
     }
 
     fn png(width: u32, height: u32) -> Vec<u8> {

@@ -43,6 +43,10 @@
         { id: "att-1", note_id: "11111111-1111-4111-8111-111111111111", original_filename: "scontrino.png",
           mime_type: "image/png", size_bytes: 1200, sha256: "x", created_at: new Date().toISOString(),
           ocr_status: null, ocr_text: null, ocr_engine: null, ocr_error: null },
+        // PDF con il testo già letto in background e una pagina scansionata.
+        { id: "att-2", note_id: "11111111-1111-4111-8111-111111111111", original_filename: "contratto.pdf",
+          mime_type: "application/pdf", size_bytes: 48000, sha256: "y", created_at: new Date().toISOString(),
+          ocr_status: null, ocr_text: "Canone mensile 1200 euro", ocr_engine: "PDF", ocr_error: null },
       ];
       const visits = notes.map((note) => note.id);
       let aiSettings = {
@@ -183,7 +187,12 @@
         read_attachment_image: () => Uint8Array.from(atob(SAMPLE_PNG), (c) => c.charCodeAt(0)).buffer,
         read_image_text: (args) => {
           const item = attachments.find((attachment) => attachment.id === args.attachmentId);
-          Object.assign(item, { ocr_status: "done", ocr_text: "Totale 37,50", ocr_engine: "modello-finto", ocr_error: null });
+          Object.assign(
+            item,
+            item.mime_type === "application/pdf"
+              ? { ocr_status: "done", ocr_text: "Canone mensile 1200 euro. Firmato", ocr_engine: "PDF + modello-finto", ocr_error: null }
+              : { ocr_status: "done", ocr_text: "Totale 37,50", ocr_engine: "modello-finto", ocr_error: null },
+          );
           return { ...item };
         },
         image_text_capabilities: () => ({ tesseract: null, pending_images: 1 }),
