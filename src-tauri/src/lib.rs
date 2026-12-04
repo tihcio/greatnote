@@ -6,6 +6,7 @@ mod data_commands;
 mod file_access;
 mod mcp_commands;
 mod meeting_commands;
+mod model_update_commands;
 mod msix;
 mod pdf_export;
 mod planner_commands;
@@ -589,6 +590,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             app.manage(ai_commands::AiJobs::default());
             app.manage(builtin_ai_commands::ModelDownloads::default());
             builtin_ai_commands::setup(app.handle())?;
+            app.manage(model_update_commands::ModelUpdates::default());
+            model_update_commands::spawn_model_update_checker(app.handle());
             app.manage(calendar_commands::CalendarState::default());
             app.manage(sync_commands::SyncRunState::default());
             data_commands::spawn_automatic_backup(app.handle());
@@ -812,6 +815,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             builtin_ai_commands::start_builtin_model_download,
             builtin_ai_commands::cancel_builtin_model_download,
             builtin_ai_commands::delete_builtin_model,
+            model_update_commands::get_model_updates,
+            model_update_commands::check_model_updates,
+            model_update_commands::set_model_update_check,
+            model_update_commands::dismiss_model_update,
+            model_update_commands::install_model_update,
             update_commands::get_update_status,
             update_commands::check_for_updates,
             update_commands::set_auto_update,

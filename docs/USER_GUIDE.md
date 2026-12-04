@@ -585,6 +585,26 @@ di accettare condizioni su Hugging Face non sono scaricabili dall'app. Un
 download interrotto si riprende con **Scarica** o si toglie dall'elenco
 con **Elimina**.
 
+**Nuove versioni dei modelli.** Una volta al giorno, con il motore
+integrato attivo, Greatnote controlla se su Hugging Face c'è una nuova
+versione dei modelli scaricati: cioè se lo stesso file è cambiato, non
+basta una modifica alla descrizione. Se la trova, chiede se installarla:
+
+- **Installa** scarica la nuova versione accanto a quella attuale. Il
+  modello attuale resta in uso finché la nuova non è scaricata e
+  verificata; poi la precedente viene eliminata.
+- **Non ora** non ripropone più quella versione. Nella sezione del
+  modello restano il marchio «Nuova versione» e il pulsante **Aggiorna**.
+
+In fondo alle impostazioni del motore, **Aggiornamenti dei modelli**
+permette di spegnere il controllo automatico, di controllare subito con
+**Controlla ora** e di vedere l'ora dell'ultimo controllo. Il controllo
+invia a Hugging Face solo i nomi dei repository dei modelli, mai le note.
+
+Le nuove versioni dei modelli consigliati non sono ancora state provate
+con il motore incluso. Se un modello aggiornato non funziona, eliminalo e
+scaricalo di nuovo: tornerà la versione provata.
+
 Il primo utilizzo di un modello richiede qualche secondo per caricarlo.
 Dopo 10 minuti di inattività il modello viene chiuso per liberare memoria.
 Con una scheda grafica compatibile Vulkan le risposte sono più rapide;

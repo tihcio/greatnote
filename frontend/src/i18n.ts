@@ -1528,6 +1528,31 @@ const messages = {
         license ?? "non indicata"
       }`,
     aiBuiltinHubGated: "Accesso riservato su Hugging Face: non scaricabile dall'app.",
+    modelUpdatesTitle: "Aggiornamenti dei modelli",
+    modelUpdatesAuto: "Controlla ogni giorno se ci sono nuove versioni dei modelli scaricati",
+    modelUpdatesAutoHint:
+      "Il controllo invia a Hugging Face solo i nomi dei repository dei modelli, mai le note. Prima di scaricare una nuova versione l'app chiede sempre conferma.",
+    modelUpdatesCheck: "Controlla ora",
+    modelUpdatesChecking: "Controllo degli aggiornamenti…",
+    modelUpdatesNone: "Tutti i modelli scaricati sono aggiornati.",
+    modelUpdatesLastCheck: (date: string) => `Ultimo controllo: ${date}`,
+    modelUpdateBadge: "Nuova versione",
+    modelUpdateInstall: (size: string) => `Aggiorna (${size})`,
+    modelUpdatePromptTitle: (count: number): string =>
+      count === 1 ? "Nuova versione di un modello AI" : "Nuove versioni dei modelli AI",
+    modelUpdatePrompt: (names: string, size: string, untested: boolean) =>
+      `È disponibile una nuova versione di ${names} su Hugging Face (${size} da scaricare). ` +
+      "Il modello attuale resta in uso finché la nuova versione non è scaricata e verificata; poi la precedente viene eliminata. " +
+      (untested
+        ? "La nuova versione non è ancora stata provata con il motore incluso in Greatnote: se non funziona, elimina il modello e scaricalo di nuovo per tornare alla versione provata. "
+        : "") +
+      "Vuoi installarla? Se rispondi «Non ora» potrai farlo da Impostazioni › AI.",
+    modelUpdatePromptInstall: "Installa",
+    modelUpdatePromptLater: "Non ora",
+    modelUpdateStarted: (name: string) => `Download della nuova versione di ${name} avviato.`,
+    modelUpdateDone: (name: string) => `${name} aggiornato alla nuova versione.`,
+    modelUpdateFailed: (name: string, error: string) =>
+      `Aggiornamento di ${name} non riuscito: ${error}. Resta in uso la versione precedente.`,
     aiBuiltinHubShowVariants: "Mostra le varianti",
     aiBuiltinHubHideVariants: "Nascondi le varianti",
     aiBuiltinHubLoadingVariants: "Lettura dei file del repository…",
@@ -3131,6 +3156,31 @@ const messages = {
         license ?? "not stated"
       }`,
     aiBuiltinHubGated: "Restricted access on Hugging Face: cannot be downloaded by the app.",
+    modelUpdatesTitle: "Model updates",
+    modelUpdatesAuto: "Check daily for new versions of downloaded models",
+    modelUpdatesAutoHint:
+      "The check sends Hugging Face only the repository names of the models, never your notes. The app always asks before downloading a new version.",
+    modelUpdatesCheck: "Check now",
+    modelUpdatesChecking: "Checking for updates…",
+    modelUpdatesNone: "All downloaded models are up to date.",
+    modelUpdatesLastCheck: (date: string) => `Last check: ${date}`,
+    modelUpdateBadge: "New version",
+    modelUpdateInstall: (size: string) => `Update (${size})`,
+    modelUpdatePromptTitle: (count: number): string =>
+      count === 1 ? "New version of an AI model" : "New versions of AI models",
+    modelUpdatePrompt: (names: string, size: string, untested: boolean) =>
+      `A new version of ${names} is available on Hugging Face (${size} to download). ` +
+      "The current model stays in use until the new version is downloaded and verified; then the previous one is deleted. " +
+      (untested
+        ? "The new version has not been tested yet with the engine included in Greatnote: if it does not work, delete the model and download it again to go back to the tested version. "
+        : "") +
+      "Do you want to install it? If you choose “Not now” you can do it later from Settings › AI.",
+    modelUpdatePromptInstall: "Install",
+    modelUpdatePromptLater: "Not now",
+    modelUpdateStarted: (name: string) => `Download of the new version of ${name} started.`,
+    modelUpdateDone: (name: string) => `${name} updated to the new version.`,
+    modelUpdateFailed: (name: string, error: string) =>
+      `Update of ${name} failed: ${error}. The previous version stays in use.`,
     aiBuiltinHubShowVariants: "Show variants",
     aiBuiltinHubHideVariants: "Hide variants",
     aiBuiltinHubLoadingVariants: "Reading the repository files…",

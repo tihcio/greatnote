@@ -175,7 +175,7 @@ pub struct ModelDownloads {
 }
 
 impl ModelDownloads {
-    fn is_active(&self, id: &str) -> bool {
+    pub(crate) fn is_active(&self, id: &str) -> bool {
         self.active
             .lock()
             .map(|active| active.contains_key(id))
@@ -388,7 +388,19 @@ pub fn start_builtin_model_download(app: AppHandle, model_id: String) -> Command
     begin_download(&app, model)
 }
 
+/// Azione eseguita dopo un download riuscito (per esempio rendere effettivo
+/// un aggiornamento); un suo errore viene riportato come esito del download.
+pub(crate) type AfterDownload = Box<dyn FnOnce(&AppHandle) -> Result<(), String> + Send>;
+
 fn begin_download(app: &AppHandle, model: CatalogModel) -> CommandResult<()> {
+    begin_download_then(app, model, None)
+}
+
+pub(crate) fn begin_download_then(
+    app: &AppHandle,
+    model: CatalogModel,
+    after: Option<AfterDownload>,
+) -> CommandResult<()> {
     let runtime = runtime()?;
     let downloads = app.state::<ModelDownloads>();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -440,6 +452,10 @@ fn begin_download(app: &AppHandle, model: CatalogModel) -> CommandResult<()> {
                         },
                     );
                 });
+            let result = match (result, after) {
+                (Ok(()), Some(after)) => after(&app).map_err(AiError::ModelDownload),
+                (result, _) => result,
+            };
             if let Ok(mut active) = app.state::<ModelDownloads>().active.lock() {
                 active.remove(&model.id);
             }
@@ -519,6 +535,11 @@ pub async fn delete_builtin_model(
         runtime.stop_all();
         let installed = runtime.store().installed();
         runtime.store().remove(&model, &installed).map_err(message)?;
+        // Scaricato di nuovo torna alla versione del catalogo (ADR 0039).
+        runtime
+            .store()
+            .forget_overrides(&model, &installed)
+            .map_err(message)?;
         if !model.is_curated() {
             runtime.store().unregister(&model.id).map_err(message)?;
         }

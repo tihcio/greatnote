@@ -38,6 +38,7 @@ import ConfirmHost from "./features/ConfirmHost";
 import { askConfirmation } from "./lib/confirm";
 import NotePlanner from "./features/NotePlanner";
 import ReminderAlerts from "./features/ReminderAlerts";
+import ModelUpdatePrompt from "./features/ai/ModelUpdatePrompt";
 import McpRequests, { type McpRequest } from "./features/McpRequests";
 import MeetingRecorder, { clock, type Recording, type TranscriptSegment } from "./features/MeetingRecorder";
 import RemindersView from "./features/RemindersView";
@@ -4406,6 +4407,8 @@ export default function App() {
           onTranscript={insertTranscript}
         />
       )}
+      {/* Nuove versioni dei modelli AI scaricati (ADR 0039). */}
+      {isDesktop && <ModelUpdatePrompt onError={setError} onNotice={setNotice} />}
       {workspace !== "reminders" && (
         <ReminderAlerts
           onChanged={() => void refreshPlanner()}

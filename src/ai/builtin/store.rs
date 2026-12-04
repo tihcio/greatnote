@@ -6,6 +6,10 @@
 //! I modelli scelti su Hugging Face (ADR 0021) sono registrati in
 //! `hub-models.json` nella stessa cartella, con URL, dimensioni e hash fissati
 //! al momento della scelta. Le voci lette dal disco vengono ricontrollate.
+//!
+//! Le nuove versioni dei file del catalogo curato installate dall'utente
+//! (ADR 0039) sono in `curated-updates.json`: ogni voce sostituisce un file
+//! del catalogo, riconosciuto dal suo SHA-256, con la versione scaricata.
 
 use std::{
     collections::HashSet,
@@ -22,6 +26,8 @@ use std::{
 use sha2::{Digest, Sha256};
 use ureq::Agent;
 
+use serde::{Deserialize, Serialize};
+
 use super::catalog::{self, CatalogModel, ModelFile, ModelRole, curated};
 use crate::{
     ai::AiError,
@@ -30,11 +36,22 @@ use crate::{
 
 const PARTIAL_SUFFIX: &str = ".part";
 const REGISTRY_FILE: &str = "hub-models.json";
+const OVERRIDES_FILE: &str = "curated-updates.json";
+const MAX_OVERRIDES: usize = 64;
 const MAX_REGISTRY_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_REGISTERED_MODELS: usize = 200;
 const BUFFER_BYTES: usize = 1 << 20;
 /// Intervallo minimo tra due notifiche di avanzamento.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Nuova versione di un file del catalogo curato (ADR 0039).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CuratedOverride {
+    /// SHA-256 del file nel catalogo incluso nell'app.
+    pub original_sha256: String,
+    /// File che lo sostituisce.
+    pub file: ModelFile,
+}
 
 #[derive(Debug, Clone)]
 pub struct ModelStore {
@@ -66,28 +83,30 @@ impl ModelStore {
             .join(format!("{}{PARTIAL_SUFFIX}", file.file_name))
     }
 
-    fn registry_path(&self) -> PathBuf {
-        self.directory.join(REGISTRY_FILE)
+    /// Elenco JSON nella cartella dei modelli; vuoto se manca, se non è un
+    /// file normale o se è illeggibile.
+    fn read_list<T: serde::de::DeserializeOwned>(&self, name: &str) -> Vec<T> {
+        let path = self.directory.join(name);
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            return Vec::new();
+        };
+        if !metadata.is_file() || metadata.len() > MAX_REGISTRY_BYTES {
+            tracing::warn!("{name} ignorato: non è un file valido");
+            return Vec::new();
+        }
+        let parsed = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<T>>(&text).ok());
+        parsed.unwrap_or_else(|| {
+            tracing::warn!("{name} illeggibile: ignorato");
+            Vec::new()
+        })
     }
 
     /// Modelli di Hugging Face registrati. Le voci non valide (file
     /// modificato a mano o danneggiato) sono ignorate.
     pub fn hub_models(&self) -> Vec<CatalogModel> {
-        let path = self.registry_path();
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            return Vec::new();
-        };
-        if !metadata.is_file() || metadata.len() > MAX_REGISTRY_BYTES {
-            tracing::warn!("registro dei modelli ignorato: non è un file valido");
-            return Vec::new();
-        }
-        let parsed = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Vec<CatalogModel>>(&text).ok());
-        let Some(models) = parsed else {
-            tracing::warn!("registro dei modelli illeggibile: ignorato");
-            return Vec::new();
-        };
+        let models: Vec<CatalogModel> = self.read_list(REGISTRY_FILE);
         let mut seen = HashSet::new();
         models
             .into_iter()
@@ -100,17 +119,173 @@ impl ModelStore {
             .collect()
     }
 
-    /// Catalogo curato più modelli registrati, nell'ordine in cui mostrarli.
+    /// Nuove versioni dei file del catalogo curato. Valgono solo le voci
+    /// che sostituiscono un file del catalogo attuale: quando un
+    /// aggiornamento dell'app cambia il file, la voce viene ignorata.
+    pub fn curated_overrides(&self) -> Vec<CuratedOverride> {
+        let overrides: Vec<CuratedOverride> = self.read_list(OVERRIDES_FILE);
+        let mut seen = HashSet::new();
+        overrides
+            .into_iter()
+            .filter(|entry| {
+                entry.file.is_valid()
+                    && entry.file.file_name.starts_with("hf-")
+                    && curated()
+                        .iter()
+                        .flat_map(CatalogModel::files)
+                        .any(|file| file.sha256 == entry.original_sha256)
+                    && seen.insert(entry.original_sha256.clone())
+            })
+            .take(MAX_OVERRIDES)
+            .collect()
+    }
+
+    fn with_overrides(model: &CatalogModel, overrides: &[CuratedOverride]) -> CatalogModel {
+        let mut model = model.clone();
+        let replace = |file: &mut ModelFile| {
+            if let Some(entry) = overrides
+                .iter()
+                .find(|entry| entry.original_sha256 == file.sha256)
+            {
+                *file = entry.file.clone();
+            }
+        };
+        replace(&mut model.model);
+        model.parts.iter_mut().for_each(replace);
+        model.projector.iter_mut().for_each(replace);
+        model.vad.iter_mut().for_each(replace);
+        model
+    }
+
+    /// Catalogo curato (con le versioni aggiornate dall'utente) più modelli
+    /// registrati, nell'ordine in cui mostrarli.
     pub fn models(&self) -> Vec<CatalogModel> {
-        let mut models = curated().to_vec();
+        let overrides = self.curated_overrides();
+        let mut models: Vec<CatalogModel> = curated()
+            .iter()
+            .map(|model| Self::with_overrides(model, &overrides))
+            .collect();
         models.extend(self.hub_models());
         models
     }
 
     pub fn find(&self, id: &str) -> Option<CatalogModel> {
-        catalog::find(id)
-            .cloned()
-            .or_else(|| self.hub_models().into_iter().find(|model| model.id == id))
+        match catalog::find(id) {
+            Some(model) => Some(Self::with_overrides(model, &self.curated_overrides())),
+            None => self.hub_models().into_iter().find(|model| model.id == id),
+        }
+    }
+
+    /// Rende effettivo un aggiornamento già scaricato: registra la nuova
+    /// versione e restituisce i file della precedente che nessun modello usa
+    /// più (da eliminare con [`Self::remove_files`]).
+    ///
+    /// `replaced` elenca le coppie (file attuale, nuovo file); per un
+    /// modello di Hugging Face `updated` è il modello completo da registrare.
+    pub fn apply_update(
+        &self,
+        updated: &CatalogModel,
+        replaced: &[(ModelFile, ModelFile)],
+    ) -> Result<Vec<ModelFile>, AiError> {
+        if let Some((_, missing)) = replaced.iter().find(|(_, new)| !self.is_present(new)) {
+            return Err(AiError::ModelDownload(crate::tr!(
+                "file non scaricato: {}",
+                "file not downloaded: {}",
+                missing.file_name
+            )));
+        }
+        if updated.is_curated() {
+            let _guard = self.lock_registry()?;
+            let mut overrides = self.curated_overrides();
+            for (old, new) in replaced {
+                let original = overrides
+                    .iter()
+                    .find(|entry| entry.file.sha256 == old.sha256)
+                    .map_or_else(|| old.sha256.clone(), |entry| entry.original_sha256.clone());
+                overrides.retain(|entry| entry.original_sha256 != original);
+                overrides.push(CuratedOverride {
+                    original_sha256: original,
+                    file: new.clone(),
+                });
+            }
+            self.write_list(OVERRIDES_FILE, &overrides)?;
+        } else {
+            self.register(updated)?;
+        }
+        let models = self.models();
+        Ok(replaced
+            .iter()
+            .map(|(old, _)| old.clone())
+            .filter(|old| {
+                !models
+                    .iter()
+                    .flat_map(CatalogModel::files)
+                    .any(|file| file.file_name == old.file_name)
+            })
+            .collect())
+    }
+
+    /// Toglie le sostituzioni che non valgono più (il catalogo dell'app è
+    /// cambiato) e restituisce i loro file non usati da nessun modello.
+    pub fn prune_overrides(&self) -> Result<Vec<ModelFile>, AiError> {
+        let _guard = self.lock_registry()?;
+        let stored: Vec<CuratedOverride> = self.read_list(OVERRIDES_FILE);
+        let valid = self.curated_overrides();
+        if stored.len() == valid.len() {
+            return Ok(Vec::new());
+        }
+        self.write_list(OVERRIDES_FILE, &valid)?;
+        let models = self.models();
+        Ok(stored
+            .into_iter()
+            .filter(|entry| !valid.contains(entry) && entry.file.is_valid())
+            .map(|entry| entry.file)
+            .filter(|old| {
+                old.file_name.starts_with("hf-")
+                    && !models
+                        .iter()
+                        .flat_map(CatalogModel::files)
+                        .any(|file| file.file_name == old.file_name)
+            })
+            .collect())
+    }
+
+    /// Dimentica le nuove versioni dei file di un modello del catalogo
+    /// eliminato, tranne quelle usate da altri modelli in `keep`: scaricato di
+    /// nuovo, il modello torna alla versione del catalogo, provata con il
+    /// motore incluso.
+    pub fn forget_overrides(
+        &self,
+        model: &CatalogModel,
+        keep: &[CatalogModel],
+    ) -> Result<(), AiError> {
+        if !model.is_curated() {
+            return Ok(());
+        }
+        let _guard = self.lock_registry()?;
+        let mut overrides = self.curated_overrides();
+        let before = overrides.len();
+        overrides.retain(|entry| {
+            let own = model.files().any(|file| file == &entry.file);
+            let shared = keep
+                .iter()
+                .filter(|other| other.id != model.id)
+                .any(|other| other.files().any(|file| file == &entry.file));
+            !own || shared
+        });
+        if overrides.len() == before {
+            return Ok(());
+        }
+        self.write_list(OVERRIDES_FILE, &overrides)
+    }
+
+    /// Elimina i file indicati (e i loro download parziali).
+    pub fn remove_files(&self, files: &[ModelFile]) -> Result<(), AiError> {
+        for file in files {
+            remove_if_exists(&self.partial_path(file))?;
+            remove_if_exists(&self.path(file))?;
+        }
+        Ok(())
     }
 
     pub fn find_with_role(&self, id: &str, role: ModelRole) -> Option<CatalogModel> {
@@ -135,7 +310,7 @@ impl ModelStore {
             )));
         }
         models.push(model.clone());
-        self.write_registry(&models)
+        self.write_list(REGISTRY_FILE, &models)
     }
 
     /// Toglie un modello dal registro (i file si eliminano con [`Self::remove`]).
@@ -147,7 +322,7 @@ impl ModelStore {
         if models.len() == before {
             return Ok(());
         }
-        self.write_registry(&models)
+        self.write_list(REGISTRY_FILE, &models)
     }
 
     fn lock_registry(&self) -> Result<std::sync::MutexGuard<'_, ()>, AiError> {
@@ -160,18 +335,17 @@ impl ModelStore {
     }
 
     /// Scrittura atomica: il registro non resta mai a metà.
-    fn write_registry(&self, models: &[CatalogModel]) -> Result<(), AiError> {
+    fn write_list<T: Serialize>(&self, name: &str, items: &[T]) -> Result<(), AiError> {
         private_directory(&self.directory)?;
-        let json = serde_json::to_vec_pretty(models).map_err(|error| {
+        let json = serde_json::to_vec_pretty(items).map_err(|error| {
             AiError::Builtin(crate::tr!(
                 "registro dei modelli: {error}",
                 "model registry: {error}"
             ))
         })?;
-        let temporary = self.directory.join(format!(
-            "{REGISTRY_FILE}.{}.tmp",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let temporary = self
+            .directory
+            .join(format!("{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
         let written = create_private_file(&temporary)
             .map_err(AiError::from)
             .and_then(|mut file| {
@@ -179,7 +353,7 @@ impl ModelStore {
                     .and_then(|()| file.sync_all())
                     .map_err(io_error)
             })
-            .and_then(|()| fs::rename(&temporary, self.registry_path()).map_err(io_error));
+            .and_then(|()| fs::rename(&temporary, self.directory.join(name)).map_err(io_error));
         if written.is_err() {
             let _ = fs::remove_file(&temporary);
         }
@@ -547,12 +721,13 @@ mod tests {
         assert!(store.register(&unsafe_name).is_err());
 
         // Una voce modificata a mano con un percorso pericoloso è ignorata.
-        let mut entries: Vec<serde_json::Value> =
-            serde_json::from_str(&fs::read_to_string(store.registry_path()).expect("read"))
-                .expect("json");
+        let mut entries: Vec<serde_json::Value> = serde_json::from_str(
+            &fs::read_to_string(store.directory().join(REGISTRY_FILE)).expect("read"),
+        )
+        .expect("json");
         entries[0]["model"]["file_name"] = serde_json::json!("../../segreto.gguf");
         fs::write(
-            store.registry_path(),
+            store.directory().join(REGISTRY_FILE),
             serde_json::to_string(&entries).expect("json"),
         )
         .expect("write");
@@ -560,7 +735,7 @@ mod tests {
 
         store.unregister(&hub_model("Q8_0").id).expect("unregister");
         assert!(store.hub_models().is_empty());
-        fs::write(store.registry_path(), b"{non json").expect("write");
+        fs::write(store.directory().join(REGISTRY_FILE), b"{non json").expect("write");
         assert!(
             store.hub_models().is_empty(),
             "registro danneggiato ignorato"

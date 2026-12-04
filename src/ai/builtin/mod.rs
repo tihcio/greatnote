@@ -12,6 +12,7 @@ pub mod hardware;
 pub mod hub;
 pub mod server;
 pub mod store;
+pub mod updates;
 
 use std::{
     sync::{Arc, atomic::AtomicBool},

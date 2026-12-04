@@ -187,6 +187,65 @@ impl HubClient {
     }
 }
 
+/// Revisione corrente di un repository e i suoi file di modello.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSnapshot {
+    pub revision: String,
+    pub files: Vec<TreeFile>,
+}
+
+impl HubClient {
+    /// Revisione corrente del repository con dimensione e SHA-256 dei file
+    /// `.gguf` e `.bin`: serve a controllare se un modello scaricato ha una
+    /// versione più recente (ADR 0039). Invia a Hugging Face solo il nome del
+    /// repository.
+    pub fn snapshot(&self, repo: &str) -> Result<RepoSnapshot, AiError> {
+        if !is_valid_repo_id(repo) {
+            return Err(AiError::Hub(crate::tr!(
+                "nome del repository non valido",
+                "invalid repository name"
+            )));
+        }
+        let info = read_response(self.agent.get(&format!("{API}/{repo}")).call())?;
+        let info = parse_repo_info(&info)?;
+        let tree = read_response(
+            self.agent
+                .get(&format!("{API}/{repo}/tree/{}", info.revision))
+                .query("recursive", "true")
+                .call(),
+        )?;
+        Ok(RepoSnapshot {
+            files: parse_tree_files(&tree, &[".gguf", ".bin"])?,
+            revision: info.revision,
+        })
+    }
+}
+
+/// Indirizzo di download di un file su Hugging Face.
+pub(crate) fn file_url(repo: &str, revision: &str, path: &str) -> String {
+    format!("{SITE}/{repo}/resolve/{revision}/{path}")
+}
+
+/// Repository, revisione e percorso da un indirizzo
+/// `https://huggingface.co/autore/nome/resolve/<revisione>/<percorso>`.
+pub fn parse_file_url(url: &str) -> Option<(String, String, String)> {
+    let rest = url.strip_prefix(SITE)?.strip_prefix('/')?;
+    let mut segments = rest.splitn(5, '/');
+    let (owner, name, resolve, revision, path) = (
+        segments.next()?,
+        segments.next()?,
+        segments.next()?,
+        segments.next()?,
+        segments.next()?,
+    );
+    let repo = format!("{owner}/{name}");
+    (resolve == "resolve"
+        && is_valid_repo_id(&repo)
+        && is_valid_revision(revision)
+        && is_safe_repo_path(path))
+    .then(|| (repo, revision.to_owned(), path.to_owned()))
+}
+
 fn validate_query(query: &str) -> Result<String, AiError> {
     let query = query.trim();
     if query.chars().count() > MAX_QUERY_CHARS || query.chars().any(char::is_control) {
@@ -389,6 +448,12 @@ fn is_safe_repo_path(path: &str) -> bool {
 }
 
 pub fn parse_tree(body: &str) -> Result<Vec<TreeFile>, AiError> {
+    parse_tree_files(body, &[".gguf"])
+}
+
+/// Come [`parse_tree`], con le estensioni indicate (gli aggiornamenti
+/// controllano anche i file `.bin` di whisper.cpp).
+fn parse_tree_files(body: &str, extensions: &[&str]) -> Result<Vec<TreeFile>, AiError> {
     let value: Value = serde_json::from_str(body).map_err(|_| invalid("elenco dei file"))?;
     let entries = value.as_array().ok_or_else(|| invalid("elenco dei file"))?;
     Ok(entries
@@ -398,7 +463,9 @@ pub fn parse_tree(body: &str) -> Result<Vec<TreeFile>, AiError> {
                 return None;
             }
             let path = entry.get("path")?.as_str()?;
-            if !path.ends_with(".gguf") || !is_safe_repo_path(path) {
+            if !extensions.iter().any(|extension| path.ends_with(extension))
+                || !is_safe_repo_path(path)
+            {
                 return None;
             }
             let lfs = entry.get("lfs")?;
@@ -474,7 +541,7 @@ fn is_unquantized(quantization: Option<&str>) -> bool {
 /// indica sempre lo stesso contenuto) e percorso del file appiattito. Le parti
 /// di un modello diviso mantengono lo schema `-0000N-of-0000M.gguf` che
 /// llama.cpp usa per trovare le successive.
-fn local_file_name(repo: &str, revision: &str, path: &str) -> String {
+pub(crate) fn local_file_name(repo: &str, revision: &str, path: &str) -> String {
     let key = Sha256::digest(format!("{repo}@{revision}").as_bytes());
     let key: String = key
         .iter()
@@ -487,7 +554,7 @@ fn local_file_name(repo: &str, revision: &str, path: &str) -> String {
 fn model_file(repo: &str, revision: &str, file: &TreeFile) -> ModelFile {
     ModelFile {
         file_name: local_file_name(repo, revision, &file.path),
-        url: format!("{SITE}/{repo}/resolve/{revision}/{}", file.path),
+        url: file_url(repo, revision, &file.path),
         size_bytes: file.size_bytes,
         sha256: file.sha256.clone(),
     }
