@@ -394,6 +394,34 @@ Verifica manuale nella finestra nativa: salvataggio e cancellazione della
 chiave nel portachiavi (KWallet/GNOME Keyring), indicizzazione con un
 modello di embedding reale, annullamento di una risposta lunga.
 
+### Aggiornamenti dei modelli (ADR 0039)
+
+- `ai::builtin::updates` (repository simulati, senza rete):
+  - URL accettati solo se fissati a un commit e sicuri, e tutti i file del
+    catalogo controllabili;
+  - nessuna proposta con la stessa revisione, con una revisione nuova ma
+    file uguali, con il repository non letto o con il file tolto;
+  - aggiornamento curato su un file condiviso: una sola proposta, nuovo
+    file valido per chat, immagini e audio, vecchio file eliminato,
+    registro riletto da disco;
+  - un secondo aggiornamento resta legato al file del catalogo;
+  - l'eliminazione torna al catalogo solo se nessun altro modello
+    installato usa la nuova versione;
+  - sostituzioni di file non più nel catalogo tolte con i loro file;
+  - modello di Hugging Face registrato alla nuova revisione;
+  - preferenze: controllo automatico attivo per impostazione predefinita,
+    ultime 50 versioni rifiutate conservate dopo la riapertura.
+- Prova reale facoltativa, che legge Hugging Face e non scarica nulla:
+
+  ```bash
+  cargo test --lib live_hub -- --ignored --nocapture
+  ```
+
+- Interfaccia (`aggiornamento-modello-ai`): l'evento `ai-model-updates`
+  apre la richiesta, con nome del modello, avviso di versione non provata e
+  «Non ora»; «Non ora» chiama `dismiss_model_update` e la stessa versione
+  non viene chiesta di nuovo.
+
 ## Registrazione e trascrizione delle riunioni
 
 - `src/meeting.rs`:

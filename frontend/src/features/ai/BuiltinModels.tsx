@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "../../i18n";
 import { askConfirmation } from "../../lib/confirm";
-import { errorMessage, formatFileSize } from "../../lib/format";
+import { errorMessage, formatDateTime, formatFileSize } from "../../lib/format";
 import HubSearch, { FitBadge } from "./HubSearch";
-import { MODEL_DOWNLOAD_FINISHED_EVENT, MODEL_DOWNLOAD_PROGRESS_EVENT, aiApi } from "./aiApi";
+import {
+  MODEL_DOWNLOAD_FINISHED_EVENT,
+  MODEL_DOWNLOAD_PROGRESS_EVENT,
+  MODEL_UPDATES_EVENT,
+  aiApi,
+} from "./aiApi";
 import type {
   AiSettings,
   BuiltinCatalog,
@@ -12,6 +17,8 @@ import type {
   BuiltinRole,
   ModelDownloadFinished,
   ModelDownloadProgress,
+  ModelUpdate,
+  ModelUpdateStatus,
 } from "./aiApi";
 
 interface BuiltinModelsProps {
@@ -64,6 +71,8 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
   const justDownloaded = useRef<Set<string>>(new Set());
   /** Ruolo per cui è aperta la ricerca su Hugging Face. */
   const [hubRole, setHubRole] = useState<BuiltinRole | null>(null);
+  /** Nuove versioni dei modelli installati (ADR 0039). */
+  const [updates, setUpdates] = useState<ModelUpdateStatus | null>(null);
 
   const forget = useCallback((modelId: string) => {
     setProgress((current) => {
@@ -83,6 +92,10 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
 
   useEffect(() => {
     void load();
+    void aiApi
+      .modelUpdates()
+      .then(setUpdates)
+      .catch(() => setUpdates(null));
     const stops: (() => void)[] = [];
     let cancelled = false;
     const keep = (registration: Promise<() => void>) =>
@@ -101,6 +114,7 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
         void load();
       }),
     );
+    keep(listen<ModelUpdateStatus>(MODEL_UPDATES_EVENT, (event) => setUpdates(event.payload)));
     return () => {
       cancelled = true;
       stops.forEach((stop) => stop());
@@ -176,6 +190,42 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
       });
       if (confirmed) await startDownloads(models);
     });
+
+  const installUpdate = (model: BuiltinModel, update: ModelUpdate) =>
+    run(async () => {
+      const confirmed = await askConfirmation({
+        title: t.modelUpdatePromptTitle(1),
+        message: t.modelUpdatePrompt(update.name, formatFileSize(update.download_bytes), update.curated),
+        confirmLabel: t.modelUpdatePromptInstall,
+        cancelLabel: t.cancel,
+      });
+      if (!confirmed) return;
+      setProgress((current) => ({
+        ...current,
+        [model.id]: {
+          model_id: model.id,
+          done: Math.max(0, model.size_bytes - update.download_bytes),
+          total: model.size_bytes,
+        },
+      }));
+      try {
+        await aiApi.installModelUpdate(model.id);
+      } catch (cause) {
+        forget(model.id);
+        throw cause;
+      }
+    });
+
+  const checkUpdates = () =>
+    run(async () => {
+      setUpdates((current) => (current ? { ...current, checking: true } : current));
+      const status = await aiApi.checkModelUpdates();
+      setUpdates(status);
+      if (status && status.updates.length === 0) setMessage(t.modelUpdatesNone);
+    });
+
+  const setAutomaticCheck = (enabled: boolean) =>
+    run(async () => setUpdates(await aiApi.setModelUpdateCheck(enabled)));
 
   const remove = (model: BuiltinModel) =>
     run(async () => {
@@ -254,6 +304,9 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
               const current = progress[model.id];
               const downloading = Boolean(current) || model.downloading;
               const percent = current && current.total > 0 ? Math.floor((current.done / current.total) * 100) : 0;
+              const update = model.installed
+                ? updates?.updates.find((candidate) => candidate.model_id === model.id)
+                : undefined;
               return (
                 <div className="ai-builtin-model" key={model.id}>
                   <label className="checkbox-field">
@@ -268,6 +321,7 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
                       <strong>{model.name}</strong>
                       {model.recommended && <span className="ai-badge">{t.aiBuiltinRecommended}</span>}
                       {!model.curated && <span className="ai-badge">{t.aiBuiltinFromHub}</span>}
+                      {update && !downloading && <span className="ai-badge">{t.modelUpdateBadge}</span>}
                       <small className="data-hint ai-builtin-meta">
                         {t.aiBuiltinMeta(formatFileSize(model.size_bytes), model.memory_gb, model.license)}
                       </small>
@@ -295,9 +349,21 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
                         </button>
                       </>
                     ) : model.installed ? (
-                      <button className="data-action destructive" onClick={() => void remove(model)} type="button">
-                        {t.aiBuiltinDelete}
-                      </button>
+                      <>
+                        {update && (
+                          <button
+                            className="data-action primary"
+                            disabled={!catalog.engine_available}
+                            onClick={() => void installUpdate(model, update)}
+                            type="button"
+                          >
+                            {t.modelUpdateInstall(formatFileSize(update.download_bytes))}
+                          </button>
+                        )}
+                        <button className="data-action destructive" onClick={() => void remove(model)} type="button">
+                          {t.aiBuiltinDelete}
+                        </button>
+                      </>
                     ) : (
                       <>
                         <button
@@ -351,6 +417,37 @@ export default function BuiltinModels({ draft, patch }: BuiltinModelsProps) {
         </div>
       ))}
       <p className="data-hint">{t.aiBuiltinStorage(formatFileSize(catalog.used_bytes), catalog.models_directory)}</p>
+      {updates && (
+        <div className="ai-builtin-group" aria-label={t.modelUpdatesTitle} role="group">
+          <h4>{t.modelUpdatesTitle}</h4>
+          <label className="checkbox-field">
+            <input
+              checked={updates.check_automatically}
+              onChange={(event) => void setAutomaticCheck(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t.modelUpdatesAuto}</span>
+          </label>
+          <p className="data-hint">{t.modelUpdatesAutoHint}</p>
+          <div className="ai-inline-actions">
+            <button
+              className="data-action"
+              disabled={updates.checking || !catalog.models.some((model) => model.installed)}
+              onClick={() => void checkUpdates()}
+              type="button"
+            >
+              {t.modelUpdatesCheck}
+            </button>
+            <span className="data-hint" role="status">
+              {updates.checking
+                ? t.modelUpdatesChecking
+                : updates.last_check_at
+                  ? t.modelUpdatesLastCheck(formatDateTime(updates.last_check_at))
+                  : ""}
+            </span>
+          </div>
+        </div>
+      )}
       {message && (
         <p className="data-hint" role="status">
           {message}

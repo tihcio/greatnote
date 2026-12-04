@@ -267,6 +267,28 @@ try {
     const button = await row.$eval(".attachment-image-actions .text-button", (element) => element.textContent);
     if (button !== "Rileggi il testo") throw new Error(`pulsante dopo la lettura: ${button}`);
   });
+  await step("aggiornamento-modello-ai", async () => {
+    const update = {
+      model_id: "gemma-4-e2b-vision", name: "Gemma 4 E2B", role: "vision", repo: "ggml-org/gemma-4-E2B-it-GGUF",
+      revision: "2a8538c2e2d4687953a86c422c7c623cfd022880", download_bytes: 557368096, curated: true, dismissed: false,
+    };
+    const status = { check_automatically: true, last_check_at: null, checking: false, updates: [update] };
+    await page.evaluate(() => (window.__SMOKE_LOG__.length = 0));
+    await page.evaluate((payload) => window.__EMIT__("ai-model-updates", payload), status);
+    await expectVisible(".confirm-dialog");
+    const text = await page.$eval(".confirm-dialog", (element) => element.textContent ?? "");
+    for (const expected of ["Nuova versione di un modello AI", "Gemma 4 E2B", "non è ancora stata provata", "Non ora"]) {
+      if (!text.includes(expected)) throw new Error(`richiesta di aggiornamento senza «${expected}»: ${text}`);
+    }
+    await clickText(".confirm-dialog button", "Non ora");
+    await pause(200);
+    const log = await page.evaluate(() => window.__SMOKE_LOG__.join("\n"));
+    if (!log.includes("dismiss:gemma-4-e2b-vision")) throw new Error(`«Non ora» non registrato: ${log}`);
+    // La stessa versione non viene chiesta di nuovo.
+    await page.evaluate((payload) => window.__EMIT__("ai-model-updates", payload), status);
+    await pause(200);
+    if (await page.$(".confirm-dialog")) throw new Error("richiesta ripetuta per la stessa versione");
+  });
   await step("immagine-ridimensiona-e-annota", async () => {
     const frameWidth = () => page.$eval(".note-editor .note-image-frame", (frame) => Math.round(frame.getBoundingClientRect().width));
     await page.hover(".note-editor .note-image-frame");

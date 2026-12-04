@@ -179,6 +179,20 @@ con la sincronizzazione):
     aggiornando il motore.
   - Il registro `hub-models.json` viene ricontrollato a ogni lettura, e le
     voci manomesse sono ignorate.
+- **Aggiornamenti dei modelli (ADR 0039).**
+  - Una volta al giorno, solo con l'AI attiva sul motore integrato e se
+    l'utente non l'ha spento, arrivano a `huggingface.co` i nomi dei
+    repository dei modelli installati. Nessun dato delle note.
+  - Una nuova versione viene solo proposta: niente viene scaricato senza
+    conferma.
+  - I nuovi file hanno la stessa verifica SHA-256 dei download. Si
+    scaricano con un nome diverso dai file in uso, e i vecchi file vengono
+    eliminati solo dopo la verifica.
+  - Le sostituzioni dei file del catalogo (`curated-updates.json`) sono
+    ricontrollate a ogni lettura: valgono solo per un file del catalogo
+    attuale, con URL fissato a un commit e nome `hf-…`.
+  - L'elenco delle versioni rifiutate contiene solo id e revisioni dei
+    modelli.
   - `llama-server --list-devices`, usato per leggere le schede video, gira
     senza rete e con un tempo massimo.
   - Limite: dopo un arresto anomalo dell'app, il server può restare attivo

@@ -4,6 +4,23 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.24 — 2026-12-04
+
+### Aggiunto
+
+- Aggiornamenti dei modelli AI integrati (ADR 0039). Una volta al giorno
+  Greatnote controlla se su Hugging Face c'è una nuova versione dei
+  modelli scaricati, cioè se lo stesso file è cambiato, e chiede se
+  installarla.
+  - La versione attuale resta in uso finché la nuova non è scaricata e
+    verificata.
+  - «Non ora» non ripropone più quella versione, che resta installabile
+    da Impostazioni › AI.
+  - Il controllo automatico si può spegnere; **Controlla ora** controlla
+    subito.
+  - Eliminando e riscaricando un modello consigliato si torna alla
+    versione provata.
+
 ## 0.2.23 — 2026-12-04
 
 ### Corretto

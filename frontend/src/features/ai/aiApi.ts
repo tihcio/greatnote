@@ -313,6 +313,29 @@ export interface ModelDownloadFinished {
   cancelled: boolean;
 }
 
+/** Nuova versione di un modello installato (ADR 0039). */
+export interface ModelUpdate {
+  model_id: string;
+  name: string;
+  role: BuiltinRole;
+  repo: string;
+  revision: string;
+  /** Byte da scaricare: solo i file cambiati. */
+  download_bytes: number;
+  /** Del catalogo curato: la nuova versione non è ancora provata con il motore incluso. */
+  curated: boolean;
+  /** L'utente ha risposto «Non ora» a questa versione. */
+  dismissed: boolean;
+}
+
+export interface ModelUpdateStatus {
+  check_automatically: boolean;
+  last_check_at: string | null;
+  checking: boolean;
+  updates: ModelUpdate[];
+}
+
+export const MODEL_UPDATES_EVENT = "ai-model-updates";
 export const MODEL_DOWNLOAD_PROGRESS_EVENT = "ai-model-download-progress";
 export const MODEL_DOWNLOAD_FINISHED_EVENT = "ai-model-download-finished";
 
@@ -399,6 +422,11 @@ export const aiApi = {
     invoke<void>("start_hub_model_download", { repo, role, modelId }),
   cancelBuiltinDownload: (modelId: string) => invoke<void>("cancel_builtin_model_download", { modelId }),
   deleteBuiltinModel: (modelId: string) => invoke<BuiltinCatalog>("delete_builtin_model", { modelId }),
+  modelUpdates: () => invoke<ModelUpdateStatus | null>("get_model_updates"),
+  checkModelUpdates: () => invoke<ModelUpdateStatus | null>("check_model_updates"),
+  setModelUpdateCheck: (enabled: boolean) => invoke<ModelUpdateStatus | null>("set_model_update_check", { enabled }),
+  dismissModelUpdate: (modelId: string) => invoke<ModelUpdateStatus | null>("dismiss_model_update", { modelId }),
+  installModelUpdate: (modelId: string) => invoke<void>("install_model_update", { modelId }),
 };
 
 /** Utilizzabile per inviare dati: attiva, modello di chat scelto e consenso
