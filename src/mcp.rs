@@ -478,7 +478,7 @@ impl McpServer {
         let mut body = strip_front_matter(&markdown).to_owned();
         let image_text = self.database.note_image_text(id).map_err(storage_error)?;
         if let Some(images) = image_text {
-            body.push_str("\n\n## Testo nelle immagini\n\n");
+            body.push_str("\n\n## Testo degli allegati\n\n");
             body.push_str(&images);
         }
         if body.chars().count() > MAX_NOTE_CHARS {

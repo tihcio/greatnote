@@ -325,6 +325,9 @@ pub async fn commit_import(
             .commit_import(&plan, &destination)
             .map_err(|error| error.to_string());
         file_access::clear(app, Area::Import);
+        if report.is_ok() {
+            crate::ai_commands::spawn_pdf_text_worker(app);
+        }
         report
     })
     .await

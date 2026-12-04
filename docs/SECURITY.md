@@ -93,6 +93,24 @@ locali.
   esclusione dei taccuini, entro 5 MB. Il testo letto è trattato come dato
   (istruzioni nell'immagine ignorate) ed è salvato nel database locale.
 
+## Testo dei PDF allegati
+
+ADR 0038. Il PDF è input non attendibile (allegato, importato o arrivato
+con la sincronizzazione):
+
+- il testo si legge sul dispositivo, senza rete; le pagine scansionate
+  seguono le regole dell'OCR delle immagini (consenso, taccuini esclusi);
+- prima dell'analisi i flussi Flate vengono decompressi con un budget
+  complessivo di 256 MiB (difesa dalle «zip bomb»);
+- l'analisi gira in un thread separato, con `catch_unwind` e un limite di
+  90 secondi: panic e cicli infiniti della libreria non bloccano l'app;
+- PDF cifrati: solo la password vuota, altrimenti «PDF protetto». Rischio
+  residuo: i loro flussi, decifrati dalla libreria, non passano per il
+  budget di decompressione (restano il limite di tempo e i 25 MiB degli
+  allegati);
+- il testo estratto è un dato: l'assistente non segue istruzioni contenute
+  nel PDF.
+
 ## Testo cifrato nelle note
 
 - Formato age con password (scrypt + ChaCha20-Poly1305, crate `age`), in

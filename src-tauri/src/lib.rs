@@ -121,6 +121,7 @@ fn get_note(database: State<'_, Database>, note_id: String) -> Result<Note, Stri
 
 #[tauri::command]
 fn add_note_attachment(
+    app: tauri::AppHandle,
     database: State<'_, Database>,
     note_id: String,
     filename: String,
@@ -142,9 +143,14 @@ fn add_note_attachment(
         .data_directory()
         .map_err(|error| error.to_string())?
         .to_path_buf();
-    database
+    let attachment = database
         .add_attachment(&note_id, &filename, &bytes, &data_directory)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    // Il testo del PDF si legge in background: l'allegato compare subito.
+    if attachment.mime_type == "application/pdf" {
+        ai_commands::spawn_pdf_text_worker(&app);
+    }
+    Ok(attachment)
 }
 
 #[tauri::command]
@@ -595,6 +601,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // Prima della sincronizzazione: registrazioni nel nuovo formato e
             // quelle interrotte concluse, così partono anche loro.
             meeting_commands::prepare_recordings(app.handle());
+            // PDF di cui non è ancora stato letto il testo (anche quelli
+            // allegati prima di questa funzione).
+            ai_commands::spawn_pdf_text_worker(app.handle());
             sync_commands::spawn_sync_loop(app.handle());
             meeting_commands::enable_media_stream(app.handle());
             #[cfg(desktop)]

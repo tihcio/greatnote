@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod mcp_requests;
 pub mod meeting;
 pub mod ocr;
+pub mod pdf_text;
 pub mod planner;
 pub mod search;
 pub mod secret_text;

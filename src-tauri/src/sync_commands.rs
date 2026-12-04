@@ -323,6 +323,9 @@ fn run_once(app: &AppHandle, passphrase: Option<String>) -> Option<Result<SyncRe
                     "sincronizzazione completata"
                 );
             }
+            // PDF arrivati da altri dispositivi senza testo (per esempio
+            // allegati da una versione precedente): si leggono qui.
+            crate::ai_commands::spawn_pdf_text_worker(app);
             let _ = app.emit(
                 SYNC_FINISHED_EVENT,
                 SyncFinished {
