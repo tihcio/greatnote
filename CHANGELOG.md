@@ -4,6 +4,24 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.23 — 2026-12-04
+
+### Corretto
+
+- PDF scansionati senza testo letto: le pagine salvate come più immagini
+  sovrapposte (sfondo e testo in maschere CCITT, tipiche degli scanner che
+  comprimono con MRC) o in CCITT vengono ricomposte come le mostra un
+  lettore PDF e passate all'OCR. I PDF rimasti «letti» senza testo tornano
+  da leggere da soli. Una lettura senza pagine utilizzabili ora dà un
+  errore invece di un testo vuoto. Le pagine lette con l'OCR passano da 50
+  a 200 per PDF.
+
+### Modificato
+
+- Le note di ogni release su GitHub e degli aggiornamenti dentro l'app
+  riportano le novità della versione, prese da CHANGELOG.md
+  (`scripts/release-notes.sh`), invece del solo rimando al changelog.
+
 ## 0.2.22 — 2026-12-04
 
 ### Aggiunto

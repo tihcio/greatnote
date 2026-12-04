@@ -2,10 +2,12 @@
 //!
 //! - I PDF con testo (esportati da un programma) si leggono direttamente,
 //!   sul dispositivo e senza AI.
-//! - Le pagine senza testo (scansioni) sono quasi sempre un'immagine JPEG
-//!   incorporata, o un'immagine non compressa in scala di grigi o RGB: viene
-//!   estratta e passata all'OCR delle immagini (Tesseract o il modello con
-//!   visione), con le stesse regole di consenso.
+//! - Le pagine senza testo (scansioni) vengono passate all'OCR delle
+//!   immagini (Tesseract o il modello con visione), con le stesse regole di
+//!   consenso. Una pagina fatta di una sola immagine JPEG la passa così
+//!   com'è; una pagina composta da più immagini (sfondo e maschere del
+//!   testo, tipica degli scanner che comprimono con MRC) o in CCITT viene
+//!   ricomposta (`compose`).
 //!
 //! Un PDF è un file arbitrario arrivato da fuori. La lettura avviene in un
 //! thread a parte, con un tempo massimo; un panic della libreria diventa un
@@ -16,10 +18,12 @@ use std::{io::Read, sync::mpsc, thread, time::Duration};
 
 use pdf_extract::{Document, Object, ObjectId, PlainTextOutput};
 
+mod compose;
+
 /// Nome del "motore" salvato sull'allegato per il testo letto dal PDF.
 pub const ENGINE: &str = "PDF";
 /// Pagine scansionate lette con l'OCR al massimo per un PDF.
-pub const MAX_OCR_PAGES: usize = 50;
+pub const MAX_OCR_PAGES: usize = 200;
 /// Una pagina con meno caratteri alfanumerici di così è trattata come
 /// scansione.
 const MIN_PAGE_CHARS: usize = 20;
@@ -29,6 +33,8 @@ const MAX_INFLATED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 60_000_000;
 /// Tempo massimo per leggere un PDF.
 const TIMEOUT: Duration = Duration::from_secs(90);
+/// Con le immagini delle pagine da preparare (fino a `MAX_OCR_PAGES`).
+const TIMEOUT_WITH_IMAGES: Duration = Duration::from_secs(240);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PdfError {
@@ -114,7 +120,11 @@ pub fn read(bytes: &[u8], with_images: bool) -> Result<PdfContent, PdfError> {
         .map_err(|error| PdfError::Unreadable(error.to_string()))?;
     // Allo scadere il thread resta da solo fino alla fine: niente risultato.
     receiver
-        .recv_timeout(TIMEOUT)
+        .recv_timeout(if with_images {
+            TIMEOUT_WITH_IMAGES
+        } else {
+            TIMEOUT
+        })
         .unwrap_or(Err(PdfError::Timeout))
 }
 
@@ -150,7 +160,11 @@ fn read_now(bytes: &[u8], with_images: bool) -> Result<PdfContent, PdfError> {
             image: None,
         };
         if with_images && !page.has_text() && images_left > 0 {
-            page.image = page_image(&document, page_id);
+            page.image = if image_count(&document, page_id) == 1 {
+                page_image(&document, page_id).or_else(|| compose::render(&document, page_id))
+            } else {
+                compose::render(&document, page_id).or_else(|| page_image(&document, page_id))
+            };
             if page.image.is_some() {
                 images_left -= 1;
             }
@@ -209,6 +223,33 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
+}
+
+/// Immagini tra le risorse della pagina (anche non disegnate).
+fn image_count(document: &Document, page_id: ObjectId) -> usize {
+    let Ok((direct, inherited)) = document.get_page_resources(page_id) else {
+        return 0;
+    };
+    direct
+        .into_iter()
+        .chain(
+            inherited
+                .into_iter()
+                .filter_map(|id| document.get_dictionary(id).ok()),
+        )
+        .filter_map(|resource| {
+            resource
+                .get(b"XObject")
+                .ok()
+                .and_then(|object| resolve(document, object).as_dict().ok())
+        })
+        .flat_map(|xobjects| xobjects.iter())
+        .filter(|(_, value)| {
+            resolve(document, value).as_stream().is_ok_and(|stream| {
+                stream.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Image")
+            })
+        })
+        .count()
 }
 
 /// Immagine più grande della pagina, se in un formato supportato: JPEG
@@ -403,6 +444,71 @@ pub(crate) mod tests {
             pages.len()
         )
         .into_bytes();
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            out.extend_from_slice(object);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    /// PDF di una pagina con il contenuto e le immagini dati: `(nome,
+    /// voci del dizionario, dati del flusso)`.
+    pub(crate) fn document(
+        media_box: &str,
+        content: &str,
+        images: &[(&str, &str, Vec<u8>)],
+    ) -> Vec<u8> {
+        let mut objects: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        ];
+        let names: Vec<String> = images
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _, _))| format!("/{name} {} 0 R", index + 5))
+            .collect();
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox {media_box} /Resources << /XObject << {} >> >> /Contents 4 0 R >>",
+                names.join(" ")
+            )
+            .into_bytes(),
+        );
+        objects.push(
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+        );
+        for (_, entries, data) in images {
+            let mut object = format!(
+                "<< /Type /XObject /Subtype /Image {entries} /Length {} >>\nstream\n",
+                data.len()
+            )
+            .into_bytes();
+            object.extend_from_slice(data);
+            object.extend_from_slice(b"\nendstream");
+            objects.push(object);
+        }
         let mut out = b"%PDF-1.4\n".to_vec();
         let mut offsets = Vec::new();
         for (index, object) in objects.iter().enumerate() {

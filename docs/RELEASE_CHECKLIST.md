@@ -45,7 +45,9 @@ moderato o più grave blocca la CI.
 - [ ] Stessa versione in `Cargo.toml`, `src-tauri/Cargo.toml`,
       `src-tauri/tauri.conf.json` e `package.json`.
 - [ ] `CHANGELOG.md`: la sezione "Non rilasciato" diventa la versione con
-      data; limiti noti elencati.
+      data; limiti noti elencati. La sezione diventa le note della release
+      e degli aggiornamenti dentro l'app: `scripts/release-notes.sh vX.Y.Z`
+      la mostra, e senza di essa la build del tag fallisce.
 - [ ] `README.md` e `docs/USER_GUIDE.md` descrivono solo
       funzioni realmente disponibili; le integrazioni che richiedono
       configurazione (OAuth, AI remota) sono indicate come tali.

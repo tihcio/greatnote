@@ -243,10 +243,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # Note della versione dal CHANGELOG: nella bozza della release e in
+      # latest.json, mostrate dagli aggiornamenti dentro l'app.
+      - name: Extract release notes
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: bash scripts/release-notes.sh "${{ github.ref_name }}" > release-notes.md
+
       - name: Prepare update manifest
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
-        run: ./scripts/updater-manifest.ps1 -Tag "${{ github.ref_name }}" -Repository "${{ github.repository }}" -Resign:$${{ env.SIGN_WINDOWS }}
+        run: ./scripts/updater-manifest.ps1 -Tag "${{ github.ref_name }}" -Repository "${{ github.repository }}" -NotesFile release-notes.md -Resign:$${{ env.SIGN_WINDOWS }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -257,12 +264,15 @@ jobs:
         shell: pwsh
         run: |
           $files = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe, target/release/bundle/nsis/*-setup.exe.sig, target/release/bundle/msi/*.msi, target/release/bundle/latest.json | ForEach-Object { $_.FullName })
-          $notes = if ("${{ env.SIGN_WINDOWS }}" -eq "true") {
-            "Vedi CHANGELOG.md. Installer Windows firmati: free code signing provided by SignPath.io, certificate by SignPath Foundation. Code signing policy: https://github.com/${{ github.repository }}#code-signing-policy"
+          $signing = if ("${{ env.SIGN_WINDOWS }}" -eq "true") {
+            "Installer Windows firmati: free code signing provided by SignPath.io, certificate by SignPath Foundation. Code signing policy: https://github.com/${{ github.repository }}#code-signing-policy"
           } else {
-            "Vedi CHANGELOG.md. Gli installer non sono firmati con un certificato di firma del codice."
+            "Gli installer non sono firmati con un certificato di firma del codice."
           }
-          gh release create "${{ github.ref_name }}" --draft --verify-tag --title "Greatnote ${{ github.ref_name }}" --notes $notes @files
+          $changes = (Get-Content release-notes.md -Raw -Encoding utf8).Trim()
+          $body = "$changes`n`n---`n`nStoria completa in CHANGELOG.md. $signing`n"
+          Set-Content -Path release-body.md -Value $body -Encoding utf8NoBOM
+          gh release create "${{ github.ref_name }}" --draft --verify-tag --title "Greatnote ${{ github.ref_name }}" --notes-file release-body.md @files
         env:
           GH_TOKEN: ${{ github.token }}
 
