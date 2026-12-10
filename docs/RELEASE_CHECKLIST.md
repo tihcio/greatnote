@@ -114,7 +114,9 @@ un account utente di prova o una macchina virtuale.
 - [ ] Microsoft Store ([MICROSOFT_STORE.md](MICROSOFT_STORE.md)): artefatto
       `greatnote-windows-msix` con la versione `X.Y.Z.0`, caricato in
       Partner Center; dopo la certificazione, installazione dallo Store:
-      stesse note dell'installazione da GitHub, un promemoria arriva come
+      al primo avvio compaiono le note dell'installazione da GitHub (che
+      restano anche lì), `%USERPROFILE%\Greatnote` resta dopo la
+      disinstallazione, un promemoria arriva come
       notifica, Impostazioni › Aggiornamenti dice che aggiorna lo Store.
 
 ### Android (finché non è distribuito: solo per le build di prova)

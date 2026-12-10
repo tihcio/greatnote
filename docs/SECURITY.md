@@ -484,12 +484,12 @@ ADR 0035.
 - **Pubblicazione:** il workflow crea release in bozza; nulla arriva agli
   utenti finché una persona non la pubblica.
 - **Pacchetto Microsoft Store (ADR 0029):** il pacchetto MSIX è firmato
-  da Microsoft dopo la certificazione. Dichiara la capability ristretta
-  `unvirtualizedResources` solo per scrivere nelle cartelle dati
-  dell'app (`%APPDATA%\dev.greatnote.notes`, `%APPDATA%\dev.gna.notes`,
-  `%LOCALAPPDATA%\dev.greatnote.notes`), così le note non restano chiuse
-  nel pacchetto e non vengono cancellate disinstallandolo. In questa
-  versione l'updater interno è disattivato.
+  da Microsoft dopo la certificazione. L'unica capability ristretta è
+  `runFullTrust`. Note, allegati e backup stanno in
+  `%USERPROFILE%\Greatnote` (ADR 0040), con i permessi del profilo
+  dell'utente, e restano dopo la disinstallazione. Al primo avvio vi sono
+  copiate le note dell'installazione da GitHub, aperte in sola lettura. In
+  questa versione l'updater interno è disattivato.
 - **Firma Authenticode (ADR 0028, non attiva):** se configurata, gli
   installer Windows e `greatnote-desktop.exe` sono firmati da SignPath solo per build del
   workflow su runner GitHub a partire da un tag, con approvazione manuale

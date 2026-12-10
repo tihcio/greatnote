@@ -31,7 +31,10 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use greatnote_core::{
-    data_dir::{DATABASE_FILE, LegacyMigration, migrate_legacy_data_directory},
+    data_dir::{
+        DATABASE_FILE, InstallationImport, LegacyMigration, import_other_installation,
+        migrate_legacy_data_directory,
+    },
     domain::{
         note::{Attachment, Note, NoteDraft, NoteLink},
         organization::{Notebook, Space, Tag},
@@ -80,6 +83,28 @@ fn resolve_data_directory(data_directory: &Path) -> PathBuf {
             legacy
         }
     }
+}
+
+/// Cartella dati della versione Microsoft Store (ADR 0040): in `AppData` le
+/// scritture di un pacchetto MSIX finiscono in un'area privata che Windows
+/// cancella con la disinstallazione, nel resto del profilo no. Al primo avvio
+/// copia le note dell'installazione da GitHub (`app_data`), se ci sono.
+fn store_data_directory(home: &Path, app_data: &Path) -> PathBuf {
+    let directory = home.join(msix::DATA_FOLDER);
+    let sources = [
+        app_data.to_path_buf(),
+        app_data.with_file_name(LEGACY_IDENTIFIER),
+    ];
+    match import_other_installation(&sources, &directory) {
+        Ok(InstallationImport::Copied { source }) => {
+            tracing::info!("note copiate da {}", source.display());
+        }
+        Ok(InstallationImport::NotNeeded) => {}
+        // L'altra installazione è intatta: si riprova al prossimo avvio
+        // finché questa libreria resta vuota.
+        Err(error) => tracing::error!("note dell'altra installazione non copiate: {error}"),
+    }
+    directory
 }
 
 fn create_data_directory(path: &Path) -> Result<(), std::io::Error> {
@@ -577,7 +602,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .plugin(file_access::init());
     builder
         .setup(|app| {
-            let data_directory = resolve_data_directory(&app.path().app_data_dir()?);
+            let app_data = app.path().app_data_dir()?;
+            let data_directory = if msix::is_packaged() {
+                store_data_directory(&app.path().home_dir()?, &app_data)
+            } else {
+                resolve_data_directory(&app_data)
+            };
             create_data_directory(&data_directory)?;
             if let Err(error) = greatnote_core::backup::remove_decrypted_backups(&data_directory) {
                 tracing::warn!("copie decifrate temporanee non rimosse: {error}");
@@ -854,6 +884,22 @@ mod tests {
         std::fs::write(&current, b"non una cartella").expect("blocking file");
         assert_eq!(super::resolve_data_directory(&current), legacy);
         assert!(legacy.join("gna.sqlite3").exists());
+    }
+
+    #[test]
+    fn store_edition_keeps_notes_outside_appdata() {
+        let home = tempfile::tempdir().expect("temporary directory");
+        let app_data = home.path().join("AppData/Roaming/dev.greatnote.notes");
+        std::fs::create_dir_all(&app_data).expect("app data");
+        greatnote_core::storage::Database::open(app_data.join(super::DATABASE_FILE))
+            .expect("database")
+            .create_note("Mia", &greatnote_core::domain::note::empty_document())
+            .expect("note");
+        let directory = super::store_data_directory(home.path(), &app_data);
+        assert_eq!(directory, home.path().join("Greatnote"));
+        let copy = greatnote_core::storage::Database::open(directory.join(super::DATABASE_FILE))
+            .expect("copy");
+        assert_eq!(copy.list_notes(10, 0).expect("notes")[0].title, "Mia");
     }
 
     #[test]

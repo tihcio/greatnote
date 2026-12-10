@@ -51,6 +51,11 @@ mod stdio {
             })?;
             return Ok(PathBuf::from(path));
         }
+        if crate::msix::is_packaged()
+            && let Some(home) = dirs::home_dir()
+        {
+            return Ok(home.join(crate::msix::DATA_FOLDER));
+        }
         let base = dirs::data_dir().ok_or_else(|| {
             greatnote_core::tr!(
                 "cartella dati dell'utente non trovata",

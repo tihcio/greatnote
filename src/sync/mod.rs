@@ -282,7 +282,7 @@ fn now_utc() -> String {
 
 /// Azzera identità e storia di sincronizzazione (nuova cartella o nuova
 /// identità): alla prossima esecuzione tutto viene riesportato.
-fn reset_protocol_state(connection: &Connection) -> Result<(), rusqlite::Error> {
+pub(crate) fn reset_protocol_state(connection: &Connection) -> Result<(), rusqlite::Error> {
     connection.execute_batch(
         "DELETE FROM sync_state;
          DELETE FROM sync_versions;

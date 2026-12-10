@@ -1,6 +1,6 @@
 # Informativa sulla privacy / Privacy policy
 
-Ultimo aggiornamento / Last updated: 17 novembre 2026 / November 17, 2026
+Ultimo aggiornamento / Last updated: 10 dicembre 2026 / December 10, 2026
 
 [Italiano](#italiano) · [English](#english)
 
@@ -19,8 +19,10 @@ Note, taccuini, tag, allegati, attività, promemoria, eventi, impostazioni,
 cronologia dell'assistente AI e backup sono salvati solo sul tuo
 dispositivo, nella cartella dati dell'app (su Windows
 `%APPDATA%\dev.greatnote.notes`; i modelli AI scaricati in
-`%LOCALAPPDATA%\dev.greatnote.notes`). Lo sviluppatore non riceve e non
-può leggere questi dati.
+`%LOCALAPPDATA%\dev.greatnote.notes`). La versione del Microsoft Store usa
+`%USERPROFILE%\Greatnote` e al primo avvio vi copia le note di un'eventuale
+installazione da GitHub. Lo sviluppatore non riceve e non può leggere questi
+dati.
 
 Greatnote **non ha account**, **non raccoglie statistiche d'uso né
 telemetria** e **non contiene pubblicità**.
@@ -90,8 +92,10 @@ edition: Microsoft Store, GitHub installers, Linux packages and Android.
 Notes, notebooks, tags, attachments, tasks, reminders, events, settings,
 AI assistant history and backups are stored only on your device, in the
 app's data folder (on Windows `%APPDATA%\dev.greatnote.notes`; downloaded
-AI models in `%LOCALAPPDATA%\dev.greatnote.notes`). The developer does not
-receive and cannot read this data.
+AI models in `%LOCALAPPDATA%\dev.greatnote.notes`). The Microsoft Store
+edition uses `%USERPROFILE%\Greatnote` and, on first start, copies there the
+notes of an existing GitHub installation. The developer does not receive and
+cannot read this data.
 
 Greatnote has **no accounts**, collects **no usage statistics or
 telemetry** and contains **no advertising**.

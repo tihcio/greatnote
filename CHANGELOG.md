@@ -4,6 +4,18 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.25 — 2026-12-10
+
+### Modificato
+
+- Versione Microsoft Store: note, allegati e backup stanno in
+  `%USERPROFILE%\Greatnote` e il pacchetto non chiede più la capability
+  `unvirtualizedResources`, respinta dalla certificazione (ADR 0040). Al
+  primo avvio vengono copiate le note dell'installazione da GitHub, che non
+  viene modificata; da lì in poi le due installazioni sono indipendenti.
+  I backup già creati restano nella vecchia cartella. Con gli installer di
+  GitHub non cambia nulla.
+
 ## 0.2.24 — 2026-12-04
 
 ### Aggiunto

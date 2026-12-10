@@ -287,6 +287,8 @@ Su Windows i dati sono conservati in:
 %APPDATA%\\dev.greatnote.notes
 ```
 
+La versione del Microsoft Store usa invece `%USERPROFILE%\Greatnote`.
+
 La disinstallazione non elimina la cartella dei dati. Puoi gestire,
 verificare, esportare e ripristinare i backup dalla sezione **Dati e
 backup** dell'app.
@@ -306,8 +308,8 @@ Per informazioni più dettagliate, consulta
 Gli installer `.exe` e `.msi` pubblicati su GitHub non sono firmati con un
 certificato di firma del codice: SmartScreen può mostrare un avviso e
 Smart App Control può bloccarli. La via consigliata su Windows è il
-pacchetto MSIX del **Microsoft Store**, firmato da Microsoft, che usa la
-stessa cartella dati dell'installazione da GitHub
+pacchetto MSIX del **Microsoft Store**, firmato da Microsoft, che al primo
+avvio copia le note dell'installazione da GitHub
 ([docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md), [ADR
 0029](docs/decisions/0029-microsoft-store-msix.md)).
 

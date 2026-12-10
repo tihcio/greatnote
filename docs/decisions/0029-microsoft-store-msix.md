@@ -1,6 +1,7 @@
 # ADR 0029: pacchetto MSIX per il Microsoft Store
 
-- **Stato:** accettata
+- **Stato:** accettata; cartelle dati e `unvirtualizedResources` sostituite
+  dall'[ADR 0040](0040-store-data-folder.md)
 - **Data:** 2026-11-17
 
 ## Contesto

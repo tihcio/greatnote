@@ -14,6 +14,9 @@ use std::sync::OnceLock;
 #[cfg(windows)]
 const APPLICATION_ID: &str = "App";
 
+/// Cartella dati nel profilo dell'utente, fuori da `AppData` (ADR 0040).
+pub const DATA_FOLDER: &str = "Greatnote";
+
 /// Nome della famiglia del pacchetto, se l'app gira dentro un pacchetto MSIX.
 pub fn package_family_name() -> Option<&'static str> {
     static NAME: OnceLock<Option<String>> = OnceLock::new();

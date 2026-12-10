@@ -4,7 +4,8 @@ Gli installer `.exe`/`.msi` di GitHub non sono firmati con un certificato
 di firma del codice, quindi SmartScreen e Smart App Control possono
 bloccarli. Il pacchetto MSIX pubblicato sul Microsoft Store è firmato da
 Microsoft dopo la certificazione e si installa senza avvisi. La decisione
-è descritta nell'[ADR 0029](decisions/0029-microsoft-store-msix.md).
+è descritta nell'[ADR 0029](decisions/0029-microsoft-store-msix.md); la
+cartella dati nell'[ADR 0040](decisions/0040-store-data-folder.md).
 
 ## Cosa contiene il pacchetto
 
@@ -24,23 +25,27 @@ prova a ogni push, così un manifest non valido viene scoperto subito.
 |---|---|---|
 | Firma | nessuna | Microsoft |
 | Aggiornamenti | updater interno (ADR 0023) | dallo Store; l'updater interno è disattivato |
-| Cartella dati | `%APPDATA%\dev.greatnote.notes` | la stessa |
-| Modelli AI e cache | `%LOCALAPPDATA%\dev.greatnote.notes` | la stessa |
-| Disinstallazione | i dati restano | i dati restano |
+| Cartella dati | `%APPDATA%\dev.greatnote.notes` | `%USERPROFILE%\Greatnote` |
+| Modelli AI e cache | `%LOCALAPPDATA%\dev.greatnote.notes` | area privata del pacchetto |
+| Disinstallazione | i dati restano | note, allegati e backup restano; i modelli AI no |
 | Server MCP | percorso di `greatnote-desktop.exe` | alias `%LOCALAPPDATA%\Microsoft\WindowsApps\greatnote.exe` |
 | Notifiche | ID `dev.greatnote.notes` | ID dell'app del pacchetto |
 
 L'app riconosce da sola se gira dentro il pacchetto (`src-tauri/src/msix.rs`).
 
-Le cartelle dati sono escluse dalla virtualizzazione dei file di MSIX
-(capability ristretta `unvirtualizedResources`): senza, Windows sposterebbe
-le scritture in una cartella privata del pacchetto, le note non sarebbero
-visibili all'installazione da GitHub e verrebbero cancellate disinstallando
-l'app dallo Store. Su Windows 11 l'esclusione vale solo per le tre cartelle
-dell'app; su Windows 10 per tutta `AppData`.
+I file che un pacchetto MSIX crea in `AppData` finiscono in un'area privata, che
+Windows cancella con la disinstallazione. Per questo la versione Store tiene
+le note in `%USERPROFILE%\Greatnote`, dove può scrivere senza capability
+aggiuntive.
 
-Le due installazioni possono convivere, ma è meglio usarne una sola: se
-sono aperte insieme usano lo stesso database.
+Al primo avvio, se quella cartella è vuota, Greatnote vi **copia** note,
+allegati e registrazioni dell'installazione da GitHub, che non viene
+modificata. I backup restano nella vecchia cartella. Dopo la copia le due
+installazioni sono indipendenti: per tenerle allineate serve la
+sincronizzazione, altrimenti è meglio usarne una sola. Se la copia non
+riesce si riprova al successivo avvio, finché la libreria nuova resta vuota;
+in alternativa si può creare un backup nella versione da GitHub e
+ripristinarlo in quella dello Store.
 
 ## Pubblicazione (prima volta)
 
@@ -80,18 +85,31 @@ sono aperte insieme usano lo stesso database.
    - *Pacchetti*: carica il file `.msix`;
    - *Elenchi dello Store* (italiano e inglese): descrizione e almeno una
      schermata (le immagini di `tests/ui` possono servire da base);
-   - *Opzioni di invio › Capability ristrette*: motivazione, ad esempio:
+   - *Elenchi dello Store › Informazioni aggiuntive*: **Sito web**
+     `https://github.com/tihcio/greatnote` e **Contatto di supporto**
+     `https://github.com/tihcio/greatnote/issues` (o un indirizzo email).
+     Il rapporto di dicembre 2026 li chiedeva esplicitamente;
+   - *Opzioni di invio › Capability ristrette*: solo `runFullTrust`. Se
+     compare ancora `unvirtualizedResources` è rimasto un pacchetto vecchio
+     tra quelli dell'invio: rimuovilo. Motivazione da incollare (il campo
+     accetta circa 500 caratteri):
 
-     > runFullTrust: Greatnote is a desktop application built with Tauri
-     > (Rust and WebView2); it runs as a full-trust Win32 process and
-     > starts its bundled local AI engine (llama-server) as a child process.
-     >
-     > unvirtualizedResources: Greatnote stores the user's notes,
-     > attachments and backups in %APPDATA%\dev.greatnote.notes and local
-     > AI models in %LOCALAPPDATA%\dev.greatnote.notes. These folders are
-     > excluded from virtualization so that the notes are shared with the
-     > non-Store installation of the same app and are not deleted when the
-     > app is uninstalled. No other location is excluded.
+     > Greatnote is a classic Win32 desktop app built with Tauri (Rust core,
+     > WebView2 UI), packaged as MSIX; the same executable is also
+     > distributed outside the Store, so it must run as a full-trust process.
+     > Full trust is used to read and write the local SQLite notes database,
+     > attachments and backups, and to start the bundled open-source AI
+     > engine (llama-server.exe from llama.cpp) as a child process. No
+     > drivers, services or system changes.
+
+   - *Note per la certificazione*: utile spiegare cosa è cambiato:
+
+     > The unvirtualizedResources capability has been removed, as requested
+     > in the previous certification report (10.6.3). The app no longer
+     > changes file system virtualization: user notes are stored in
+     > %USERPROFILE%\Greatnote. The only restricted capability is
+     > runFullTrust. Website: https://github.com/tihcio/greatnote - Support:
+     > https://github.com/tihcio/greatnote/issues
 6. **Certificazione**: di solito da qualche ora a qualche giorno. Gli invii
    successivi richiedono solo il nuovo pacchetto e le note di versione.
 
@@ -115,6 +133,15 @@ Add-AppxPackage target\release\bundle\msix\Greatnote_X.Y.Z.0_x64.msix
 
 Dopo la prova rimuovi il pacchetto (`Get-AppxPackage *Greatnote* |
 Remove-AppxPackage`) e il certificato da *Persone attendibili*.
+
+Da controllare nel pacchetto installato: le note dell'installazione da
+GitHub compaiono al primo avvio e restano intatte nella vecchia cartella;
+`%USERPROFILE%\Greatnote` resta dopo la disinstallazione; un modello AI si
+scarica e risponde; il server MCP trova le note.
+
+Attenzione: la prova usa il tuo profilo, quindi copia le tue note vere in
+`%USERPROFILE%\Greatnote`. Se la sincronizzazione è attiva, la copia si
+collega come dispositivo nuovo. Meglio una VM o un altro utente di Windows.
 
 ## Limiti
 
