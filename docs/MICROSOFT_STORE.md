@@ -7,6 +7,9 @@ Microsoft dopo la certificazione e si installa senza avvisi. La decisione
 è descritta nell'[ADR 0029](decisions/0029-microsoft-store-msix.md); la
 cartella dati nell'[ADR 0040](decisions/0040-store-data-folder.md).
 
+Greatnote è sullo Store dalla versione 0.2.25 (dicembre 2026):
+<https://apps.microsoft.com/detail/9P7KJXLWGP5P>.
+
 ## Cosa contiene il pacchetto
 
 - lo stesso `greatnote-desktop.exe` degli installer, con la cartella `llama`
@@ -54,8 +57,7 @@ ripristinarlo in quella dello Store.
    dell'identità.
 2. **Partner Center › App e giochi › Nuovo prodotto › App MSIX o PWA**:
    prenota il nome. Fatto: «Greatnote», Store ID `9P7KJXLWGP5P`,
-   <https://apps.microsoft.com/detail/9P7KJXLWGP5P> (attivo dopo la prima
-   certificazione).
+   <https://apps.microsoft.com/detail/9P7KJXLWGP5P>.
 3. **Gestione prodotto › Identità prodotto**: i tre valori sono già in
    `scripts/build-msix.ps1`:
 
@@ -73,7 +75,8 @@ ripristinarlo in quella dello Store.
    `greatnote-windows-msix` dall'esecuzione del workflow *Installers*.
    La versione del pacchetto è `X.Y.Z.0` e deve crescere a ogni invio.
 5. **Nuovo invio** in Partner Center:
-   - *Prezzi e disponibilità*: gratuita, mercati a scelta;
+   - *Prezzi e disponibilità*: prezzo base **Free** (senza, l'invio si blocca
+     chiedendo i dati fiscali), mercati a scelta;
    - *Proprietà*: categoria Produttività; alla domanda sui dati personali
      rispondi **Sì** (l'app accede alle note e, se configurati, a
      calendari, Dropbox e provider AI); URL dell'informativa sulla privacy
@@ -89,6 +92,8 @@ ripristinarlo in quella dello Store.
      `https://github.com/tihcio/greatnote` e **Contatto di supporto**
      `https://github.com/tihcio/greatnote/issues` (o un indirizzo email).
      Il rapporto di dicembre 2026 li chiedeva esplicitamente;
+   - *Elenchi dello Store › Loghi*: i file in `docs/branding/store`, uguali
+     per tutte le lingue;
    - *Opzioni di invio › Capability ristrette*: solo `runFullTrust`. Se
      compare ancora `unvirtualizedResources` è rimasto un pacchetto vecchio
      tra quelli dell'invio: rimuovilo. Motivazione da incollare (il campo

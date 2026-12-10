@@ -9,6 +9,9 @@
   (cerchio, goccia, quadrato arrotondato) che mostra solo la parte centrale:
   così il logo non viene tagliato.
 - `icons.json`: manifest per `tauri icon`.
+- `store/`: loghi per la scheda del Microsoft Store, nelle dimensioni
+  richieste da Partner Center (poster 720×1080, box art 1080×1080, icone
+  300, 150 e 71), ricavati da `icon.png`.
 
 ## Rigenerare le icone
 

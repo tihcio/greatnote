@@ -9,6 +9,13 @@ funzioni principali.
 sviluppo; lo stesso repository produce i pacchetti per Linux (.deb, .rpm,
 AppImage) e gli installer per Windows (ADR 0024).
 
+## Scaricare Greatnote
+
+-   **Windows:** [Microsoft Store](https://apps.microsoft.com/detail/9P7KJXLWGP5P)
+    (consigliato: firmato da Microsoft e aggiornato dallo Store).
+-   **Linux e installer per Windows:** [release su
+    GitHub](https://github.com/tihcio/greatnote/releases/latest).
+
 ## Funzionalità
 
 -   **Organizzazione delle note:** spazi, taccuini, tag, preferiti,
@@ -308,7 +315,8 @@ Per informazioni più dettagliate, consulta
 Gli installer `.exe` e `.msi` pubblicati su GitHub non sono firmati con un
 certificato di firma del codice: SmartScreen può mostrare un avviso e
 Smart App Control può bloccarli. La via consigliata su Windows è il
-pacchetto MSIX del **Microsoft Store**, firmato da Microsoft, che al primo
+pacchetto MSIX del [**Microsoft Store**](https://apps.microsoft.com/detail/9P7KJXLWGP5P),
+firmato da Microsoft, che al primo
 avvio copia le note dell'installazione da GitHub
 ([docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md), [ADR
 0029](docs/decisions/0029-microsoft-store-msix.md)).
