@@ -25,3 +25,15 @@ MOBILE.md
 
 # Registrazioni OAuth dell'editore: solo in locale o nei segreti della CI.
 /oauth.env
+
+
+# Impostazioni di JetBrains e Android Studio.
+/.idea/
+
+# Chiavi di firma, certificati e file con segreti: mai nel repository.
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.env
+keystore.properties
