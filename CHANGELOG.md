@@ -16,6 +16,12 @@ Le modifiche rilevanti sono registrate per rilascio.
   I backup già creati restano nella vecchia cartella. Con gli installer di
   GitHub non cambia nulla.
 
+### Sicurezza
+
+- Aggiornata `serde_json` a 1.0.157: corregge tre vulnerabilità nella
+  lettura di dati JSON, tra cui un possibile blocco dell'app con contenuti
+  costruiti apposta (RUSTSEC-2026-0649, 0650 e 0659).
+
 ## 0.2.24 — 2026-12-04
 
 ### Aggiunto
