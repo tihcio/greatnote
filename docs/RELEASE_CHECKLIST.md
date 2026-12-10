@@ -100,6 +100,10 @@ un account utente di prova o una macchina virtuale.
 - [ ] Su un PC o una VM puliti: installazione senza permessi di
       amministratore (NSIS), avvio, notifica di un promemoria, credenziale
       salvata in Gestione credenziali, apertura di un allegato.
+- [ ] Sullo stesso PC pulito, **senza** il pacchetto «Microsoft Visual C++
+      Redistributable»: nessun errore all'avvio, l'AI integrata risponde e
+      Whisper trascrive. I runner di GitHub hanno già quelle DLL, quindi la
+      CI non può accorgersi se mancano.
 - [ ] Cartella dati e nomi file con spazi e caratteri accentati.
 - [ ] Aggiornamento sopra la versione precedente e disinstallazione senza
       perdita della cartella dati.

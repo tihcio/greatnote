@@ -79,6 +79,14 @@ try {
     } else {
         Write-Warning "whisper.cpp assente in ${WhisperDir}: pacchetto senza trascrizione Whisper (scripts/fetch-whisper.ps1)."
     }
+    # Senza il runtime Visual C++ i motori partono solo sui computer che lo
+    # hanno già (scripts/copy-vc-runtime.ps1).
+    foreach ($engine in @("llama", "whisper")) {
+        $folder = Join-Path $stage $engine
+        if ((Test-Path $folder) -and -not (Test-Path (Join-Path $folder "vcruntime140.dll"))) {
+            throw "Runtime Visual C++ assente in ${engine}: esegui scripts/fetch-$engine.ps1."
+        }
+    }
     Copy-Item -Recurse "src-tauri/msix/Assets" (Join-Path $stage "Assets")
 
     $manifest = Get-Content "src-tauri/msix/AppxManifest.xml" -Raw -Encoding UTF8

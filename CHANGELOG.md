@@ -4,6 +4,16 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.26 — 2026-12-10
+
+### Corretto
+
+- Windows: all'avvio poteva comparire l'errore «VCRUNTIME140.dll non è
+  stato trovato», e l'AI integrata e la trascrizione con Whisper non
+  partivano. I pacchetti ora includono le librerie Visual C++ necessarie.
+  Riguardava il Microsoft Store e gli installer, sui computer dove nessun
+  altro programma le aveva già installate.
+
 ## 0.2.25 — 2026-12-10
 
 ### Modificato

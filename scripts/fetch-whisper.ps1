@@ -22,6 +22,7 @@ $Marker = Join-Path $Target "VERSION.txt"
 
 if ((Test-Path $Marker) -and ((Get-Content $Marker -Raw).Trim() -eq $Build)) {
     Write-Host "whisper.cpp $Build presente in $Target"
+    & (Join-Path $PSScriptRoot "copy-vc-runtime.ps1") -Target $Target
     exit 0
 }
 
@@ -56,6 +57,7 @@ try {
     }
 
     Invoke-WebRequest -Uri $LicenseUrl -OutFile (Join-Path $Target "LICENSE-whisper.cpp.txt") -UseBasicParsing
+    & (Join-Path $PSScriptRoot "copy-vc-runtime.ps1") -Target $Target
     Set-Content -Path $Marker -Value $Build -Encoding ascii
     Write-Host "whisper.cpp $Build pronto in $Target"
 }

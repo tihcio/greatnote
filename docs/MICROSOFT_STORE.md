@@ -13,7 +13,8 @@ Greatnote è sullo Store dalla versione 0.2.25 (dicembre 2026):
 ## Cosa contiene il pacchetto
 
 - lo stesso `greatnote-desktop.exe` degli installer, con la cartella `llama`
-  del motore AI integrato;
+  del motore AI integrato e la cartella `whisper` della trascrizione, con le
+  DLL di Visual C++ di cui hanno bisogno (`scripts/copy-vc-runtime.ps1`);
 - i loghi in `src-tauri/msix/Assets` (generati da `src-tauri/icons/icon.png`);
 - il manifest `src-tauri/msix/AppxManifest.xml`.
 
