@@ -35,6 +35,18 @@ telemetria** e **non contiene pubblicità**.
   installata, nessun dato delle note. Si disattiva in Impostazioni ›
   Aggiornamenti. La versione del Microsoft Store non fa questo controllo:
   gli aggiornamenti li gestisce lo Store.
+- **Controllo dei modelli AI** (tutte le versioni per computer, solo se usi
+  il motore AI integrato e hai scaricato dei modelli): al più una volta al
+  giorno l'app chiede a huggingface.co se ne esiste una versione nuova.
+  Hugging Face riceve l'indirizzo IP e i nomi dei modelli installati, nessun
+  dato delle note. Si disattiva in Impostazioni › AI.
+
+### Microfono e registrazioni
+
+Greatnote usa il microfono solo quando avvii tu una registrazione, e la
+mostra finché è in corso. L'audio resta nella cartella dati finché non lo
+elimini. Lascia il dispositivo solo se attivi la sincronizzazione o se
+scegli di trascriverlo con un provider AI remoto.
 
 ### Servizi che attivi tu
 
@@ -44,10 +56,10 @@ servizio scelto, secondo l'informativa di quel servizio:
 
 | Funzione | Servizio | Dati inviati |
 |---|---|---|
-| Sincronizzazione | Dropbox | contenuto della libreria (note, allegati, impostazioni sincronizzate) |
+| Sincronizzazione | Dropbox | contenuto della libreria (note, allegati, registrazioni, impostazioni sincronizzate) |
 | Calendari collegati | Google Calendar, Microsoft Outlook | eventi creati o modificati nei calendari collegati |
 | Abbonamenti a calendari | indirizzo `.ics` indicato da te | solo la richiesta del calendario |
-| Assistente AI con provider remoto | il provider configurato da te | il testo della richiesta e le note scelte come contesto, solo dopo il tuo consenso esplicito |
+| Assistente AI con provider remoto | il provider configurato da te | il testo della richiesta, le note scelte come contesto e l'audio o le immagini che chiedi di elaborare, solo dopo il tuo consenso esplicito |
 | Download di modelli AI | Hugging Face | solo la richiesta del file del modello |
 
 Le credenziali di questi servizi (token e chiavi API) sono conservate nel
@@ -107,6 +119,18 @@ telemetry** and contains **no advertising**.
   GitHub receives your IP address and the installed version, no note data.
   It can be turned off in Settings › Updates. The Microsoft Store edition
   does not perform this check: the Store handles updates.
+- **AI model check** (all desktop editions, only if you use the built-in AI
+  engine and have downloaded models): at most once a day the app asks
+  huggingface.co whether a newer version exists. Hugging Face receives your
+  IP address and the names of the installed models, no note data. It can be
+  turned off in Settings › AI.
+
+### Microphone and recordings
+
+Greatnote uses the microphone only when you start a recording, and shows it
+while it is in progress. The audio stays in the data folder until you delete
+it. It leaves the device only if you enable sync or choose to transcribe it
+with a remote AI provider.
 
 ### Services you enable
 
@@ -116,10 +140,10 @@ under that service's privacy policy:
 
 | Feature | Service | Data sent |
 |---|---|---|
-| Sync | Dropbox | library content (notes, attachments, synced settings) |
+| Sync | Dropbox | library content (notes, attachments, recordings, synced settings) |
 | Connected calendars | Google Calendar, Microsoft Outlook | events created or changed in the connected calendars |
 | Calendar subscriptions | the `.ics` address you enter | only the calendar request |
-| AI assistant with a remote provider | the provider you configure | the request text and the notes chosen as context, only after your explicit consent |
+| AI assistant with a remote provider | the provider you configure | the request text, the notes chosen as context and any audio or images you ask to process, only after your explicit consent |
 | AI model downloads | Hugging Face | only the request for the model file |
 
 Credentials for these services (tokens and API keys) are kept in the
