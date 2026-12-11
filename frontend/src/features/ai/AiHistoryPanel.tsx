@@ -5,6 +5,7 @@ import { askConfirmation } from "../../lib/confirm";
 import { errorMessage, formatDateTime } from "../../lib/format";
 import Icon from "../../components/Icon";
 import type { IconName } from "../../components/Icon";
+import MarkdownView from "./MarkdownView";
 import { aiApi, historyTarget } from "./aiApi";
 import type { HistoryEntry, HistoryKind, SourceTarget } from "./aiApi";
 
@@ -186,7 +187,9 @@ export default function AiHistoryPanel({
                       {entry.error ? (
                         <p className="dialog-error">{entry.error}</p>
                       ) : (
-                        <div className="ai-output">{entry.response || "—"}</div>
+                        <div className="ai-output">
+                          {entry.response ? <MarkdownView keepLineBreaks markdown={entry.response} /> : "—"}
+                        </div>
                       )}
                       {entry.sources.length > 0 && (
                         <div className="ai-history-sources">

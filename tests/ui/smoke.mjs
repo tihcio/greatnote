@@ -112,6 +112,7 @@ const step = async (name, action) => {
     await page.keyboard.press("Escape").catch(() => undefined);
   }
 };
+const countAll = (selector) => page.$$eval(selector, (elements) => elements.length);
 const openNote = async () => {
   await clickText(".navigation-item", "Tutte le note");
   await pause(300);
@@ -863,6 +864,98 @@ try {
     await pause(400);
     const text = await page.$eval(".note-editor", (element) => element.textContent ?? "");
     if (!text.includes("decisioni corrette")) throw new Error(`risultato non applicato: ${text}`);
+  });
+  await step("ai-richiesta-libera-tabella", async () => {
+    await page.click('.toolbar-dropdown[aria-label="Funzioni AI"]');
+    await clickText(".menu-item", "Richiesta libera");
+    await expectVisible(".ai-instruction-examples");
+    await page.click(".planner-dialog textarea");
+    await page.keyboard.type("Tabella con voce e importo");
+    await page.keyboard.press("Enter");
+    await pause(400);
+    const action = await page.evaluate(() => window.__AI_ACTION__);
+    if (action.kind !== "custom" || action.instruction !== "Tabella con voce e importo") {
+      throw new Error(`richiesta inviata: ${JSON.stringify(action)}`);
+    }
+    // L'anteprima è formattata, non in Markdown grezzo.
+    await expectVisible(".ai-result-dialog .ai-rich table th");
+    await clickText(".dialog-submit-button", "Sostituisci");
+    await pause(400);
+    if ((await countAll(".note-editor table tr")) !== 3) throw new Error("tabella non inserita nella nota");
+    if ((await countAll(".note-editor h2")) !== 1) throw new Error("titolo del risultato perso");
+  });
+  await step("ai-tabella-sulle-celle-selezionate", async () => {
+    // Le celle selezionate valgono come l'intera tabella.
+    await page.click(".note-editor table td");
+    await keys("Control", "a");
+    await page.click('.toolbar-dropdown[aria-label="Funzioni AI"]');
+    await clickText(".menu-item", "Crea tabella");
+    await pause(400);
+    const sent = await page.evaluate(() => window.__AI_DOCUMENT__.content.map((node) => node.type).join(","));
+    if (sent !== "table") throw new Error(`contenuto inviato: ${sent}`);
+    await clickText(".dialog-submit-button", "Sostituisci la selezione");
+    await pause(400);
+    if ((await countAll(".note-editor table")) !== 1) throw new Error("tabella duplicata o annidata");
+  });
+  await step("ai-selezione-nella-riga", async () => {
+    await clickText(".note-list-item", "Lista della spesa");
+    await pause(400);
+    await page.click(".note-editor p");
+    // Seleziona «Pane» dal DOM: i tasti rapidi possono saltarne una lettera.
+    await page.evaluate(() => {
+      const text = document.querySelector(".note-editor p").firstChild;
+      window.getSelection().setBaseAndExtent(text, 0, text, 4);
+    });
+    await pause(200);
+    await page.click('.toolbar-dropdown[aria-label="Funzioni AI"]');
+    await clickText(".menu-item", "Correggi grammatica");
+    await pause(400);
+    await clickText(".dialog-submit-button", "Sostituisci la selezione");
+    await pause(400);
+    const paragraphs = await page.$$eval(".note-editor p", (items) => items.map((item) => item.textContent));
+    if (paragraphs[0] !== "Ordine del giorno e decisioni corrette. latte uova") {
+      throw new Error(`paragrafo spezzato: ${JSON.stringify(paragraphs)}`);
+    }
+    await openNote();
+  });
+  await step("ai-testo-lungo-a-parti", async () => {
+    await clickText(".note-list-item", "Lista della spesa");
+    await pause(300);
+    // Un testo lungo quanto una riunione, oltre una sola richiesta.
+    await page.evaluate(() => {
+      window.__AI_LONG_TEXT__ = "Intervento della riunione.\n\n".repeat(400);
+    });
+    await page.click('.toolbar-dropdown[aria-label="Funzioni AI"]');
+    await clickText(".menu-item", "Richiesta libera");
+    await pause(300);
+    await expectVisible(".ai-long-text-choice");
+    await page.click(".planner-dialog textarea");
+    await page.keyboard.type("Elenca le decisioni");
+    await page.keyboard.press("Enter");
+    await pause(400);
+    const progress = await page.$eval(".ai-part-progress", (element) => element.textContent);
+    if (progress !== "Elaborazione della parte 1 di 2…") throw new Error(`avanzamento: ${progress}`);
+    await pause(800);
+    if (!(await page.evaluate(() => window.__AI_ACTION__.combine))) throw new Error("risultato unico non richiesto");
+    if (await page.$(".ai-part-progress")) throw new Error("avanzamento ancora visibile");
+    await clickText(".planner-dialog .dialog-cancel-button", "Scarta");
+    await page.evaluate(() => delete window.__AI_LONG_TEXT__);
+    await openNote();
+  });
+  await step("assistente-tabella-in-nota", async () => {
+    await clickText(".navigation-item", "Assistente AI");
+    await page.click(".ai-composer textarea");
+    await page.keyboard.type("Fammi una tabella delle cose da fare");
+    await page.keyboard.press("Enter");
+    await pause(500);
+    await expectVisible(".ai-answer .ai-rich td .ai-citation");
+    const buttons = await page.$$(".ai-answer .ai-inline-actions .data-action");
+    await buttons[buttons.length - 2].click();
+    await pause(600);
+    await expectVisible(".note-editor table th");
+    const text = await page.$eval(".note-editor", (element) => element.textContent ?? "");
+    if (!text.includes("Fonti: [2] Inviare il verbale")) throw new Error(`fonti assenti: ${text}`);
+    await openNote();
   });
   await step("ai-suggerisci-tag", async () => {
     await clickText(".menu-bar-item", "Strumenti");

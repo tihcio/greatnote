@@ -59,6 +59,7 @@ import EditorToolbar from "./editor/EditorToolbar";
 import { openEditorContextMenu } from "./editor/editorContextMenu";
 import { editorExtensions } from "./editor/extensions";
 import FindReplaceBar from "./editor/FindReplaceBar";
+import { aiRange, hasContentHiddenFromAi } from "./editor/aiRange";
 import { sanitizeDocument } from "./editor/sanitize";
 import SlashMenu from "./editor/SlashMenu";
 import ContextMenu, { ContextMenuHost } from "./features/ContextMenu";
@@ -88,6 +89,7 @@ import Icon from "./components/Icon";
 import type { IconName } from "./components/Icon";
 import ColumnResizer from "./components/ColumnResizer";
 import type { SettingsSection } from "./features/SettingsDialog";
+import AiInstructionDialog from "./features/ai/AiInstructionDialog";
 import AiResultDialog from "./features/ai/AiResultDialog";
 import type { AiTransformRequest } from "./features/ai/AiResultDialog";
 import AiSuggestionsDialog from "./features/ai/AiSuggestionsDialog";
@@ -96,7 +98,7 @@ import type { AssistantContextNote } from "./features/ai/AssistantView";
 import type { SourceTarget } from "./features/ai/aiApi";
 import { aiNoteItems } from "./features/ai/aiActions";
 import { INDEX_FINISHED_EVENT, INDEX_PROGRESS_EVENT, aiApi, aiReady } from "./features/ai/aiApi";
-import type { AiStatus, IndexFinished, IndexProgress, TransformAction } from "./features/ai/aiApi";
+import type { AiStatus, ContextSource, IndexFinished, IndexProgress, TransformAction } from "./features/ai/aiApi";
 import TagEditorDialog from "./features/TagEditorDialog";
 import TemplatesView from "./features/TemplatesView";
 import { askText } from "./lib/prompt";
@@ -315,6 +317,8 @@ export default function App() {
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [aiProgress, setAiProgress] = useState<IndexProgress | null>(null);
   const [aiTransform, setAiTransform] = useState<AiTransformRequest | null>(null);
+  /** Dialog della richiesta libera aperto, e su cosa agirà. */
+  const [aiInstruction, setAiInstruction] = useState<{ scope: "selection" | "note"; long: boolean } | null>(null);
   const [aiSuggestions, setAiSuggestions] = useState<"tags" | "tasks" | null>(null);
   const [assistantNote, setAssistantNote] = useState<AssistantContextNote | null>(null);
   /** Intervallo dell'editor da sostituire con il risultato di una modifica AI. */
@@ -2605,43 +2609,85 @@ export default function App() {
     if (!editor || editor.isDestroyed || !range) return;
     const size = editor.state.doc.content.size;
     editor.commands.setTextSelection({ from: Math.min(range.from, size), to: Math.min(range.to, size) });
-    startAiTransform({ kind }, kind === "summarize" ? t.aiSummarize : t.aiExtractActions);
+    void startAiTransform({ kind }, kind === "summarize" ? t.aiSummarize : t.aiExtractActions);
   };
 
-  const startAiTransform = (action: TransformAction, label: string) => {
+  const startAiTransform = async (action: TransformAction, label: string) => {
     if (!editor || !activeNote || isTrashView) return;
-    const { from, to, empty } = editor.state.selection;
-    const selectionText = empty ? "" : editor.state.doc.textBetween(from, to, "\n\n", "\n").trim();
-    const text = selectionText || editor.getText({ blockSeparator: "\n\n" }).trim();
-    if (!text) {
-      setNotice(t.aiNothingToProcess);
-      return;
+    const range = aiRange(editor.state);
+    try {
+      const text = (await aiApi.documentToMarkdown(range.document)).trim();
+      // Una richiesta libera può creare un contenuto da una nota vuota.
+      if (!text && action.kind !== "custom") {
+        setNotice(t.aiNothingToProcess);
+        return;
+      }
+      aiRangeRef.current = { from: range.from, to: range.to };
+      setAiTransform({ action, label, text, scope: range.scope, noteId: activeNote.id });
+    } catch (cause) {
+      setError(errorMessage(cause));
     }
-    aiRangeRef.current = selectionText ? { from, to } : { from: 0, to: editor.state.doc.content.size };
-    setAiTransform({ action, label, text, scope: selectionText ? "selection" : "note", noteId: activeNote.id });
+  };
+
+  const openAiInstruction = async () => {
+    if (!editor || !aiStatus) return;
+    const range = aiRange(editor.state);
+    try {
+      const text = await aiApi.documentToMarkdown(range.document);
+      setAiInstruction({ scope: range.scope, long: text.trim().length > aiStatus.part_chars });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   const applyAiResult = async (mode: "replace" | "insert", markdown: string) => {
     if (!editor || editor.isDestroyed) throw new Error(t.aiEditorUnavailable);
     const converted = (await aiApi.markdownToDocument(markdown)) as JSONContent;
     const content = sanitizeDocument(converted).content ?? [];
-    const size = editor.state.doc.content.size;
-    const from = Math.min(aiRangeRef.current.from, size);
-    const to = Math.min(aiRangeRef.current.to, size);
-    // L'AI non vede i testi cifrati: sostituirli li cancellerebbe.
-    let hasSecret = false;
-    editor.state.doc.nodesBetween(from, to, (node) => {
-      if (node.type.name === "encryptedText") hasSecret = true;
-      return !hasSecret;
-    });
-    if (mode === "replace" && !hasSecret) {
-      editor.chain().focus().insertContentAt({ from, to }, content).run();
+    const { doc } = editor.state;
+    const from = Math.min(aiRangeRef.current.from, doc.content.size);
+    const to = Math.min(aiRangeRef.current.to, doc.content.size);
+    const keepOriginal = hasContentHiddenFromAi(doc, from, to);
+    if (mode === "replace" && !keepOriginal) {
+      // Parte di un paragrafo riscritta in un solo paragrafo: resta nella
+      // stessa riga invece di spezzarla.
+      const start = doc.resolve(from);
+      const inline =
+        start.parent.isTextblock &&
+        start.sameParent(doc.resolve(to)) &&
+        content.length === 1 &&
+        content[0].type === "paragraph"
+          ? content[0].content
+          : undefined;
+      editor.chain().focus().insertContentAt({ from, to }, inline ?? content).run();
     } else {
       // Dopo il blocco che contiene la fine della selezione.
-      const end = editor.state.doc.resolve(to);
+      const end = doc.resolve(to);
       editor.chain().focus().insertContentAt(end.depth >= 1 ? end.after(1) : to, content).run();
     }
-    setNotice(mode === "replace" && hasSecret ? t.aiInsertedKeepingSecret : t.aiApplied);
+    setNotice(mode === "replace" && keepOriginal ? t.aiInsertedKeepingOriginal : t.aiApplied);
+  };
+
+  /** Nuova nota con una risposta dell'assistente e l'elenco delle fonti
+   *  citate, così i numeri tra parentesi restano comprensibili. */
+  const createNoteFromAnswer = async (question: string, answer: string, sources: ContextSource[]) => {
+    if (!(await flushDraft(activeNoteRef.current))) return;
+    const converted = (await aiApi.markdownToDocument(answer, true)) as JSONContent;
+    const content = [...(sanitizeDocument(converted).content ?? [])];
+    const cited = sources.filter((source) => answer.includes(`[${source.number}]`));
+    if (cited.length > 0) {
+      const list = cited.map((source) => `[${source.number}] ${source.title || t.untitled}`).join(" · ");
+      content.push({ type: "paragraph", content: [{ type: "text", text: t.aiNoteSources(list) }] });
+    }
+    const firstLine = question.trim().split("\n")[0];
+    const note = await invoke<Note>("create_note", {
+      title: firstLine.length > 80 ? `${firstLine.slice(0, 79).trimEnd()}…` : firstLine,
+      content: { type: "doc", content },
+      notebookId: null,
+    });
+    setNoteListVersion((version) => version + 1);
+    await openNoteById(note.id);
+    setNotice(t.aiNoteCreated);
   };
 
   const askAiAboutNote = async () => {
@@ -2661,7 +2707,8 @@ export default function App() {
     aiNoteItems({
       ready: aiReady(aiStatus),
       hasNote: Boolean(activeNote) && workspace === "notes" && !isTrashView && Boolean(editor),
-      transform: startAiTransform,
+      transform: (action, label) => void startAiTransform(action, label),
+      customRequest: () => void openAiInstruction(),
       askAboutNote: () => void askAiAboutNote(),
       suggestTags: () => void openAiSuggestions("tags"),
       extractTasks: () => void openAiSuggestions("tasks"),
@@ -3729,6 +3776,7 @@ export default function App() {
           onClearContextNote={() => setAssistantNote(null)}
           onOpenNote={(noteId) => void openNoteById(noteId)}
           onOpenSource={(target) => void openAiSource(target)}
+          onCreateNote={createNoteFromAnswer}
           onOpenSettings={() => openSettings("ai")}
           onStartIndexing={() => void startAiIndexing()}
           onStatus={setAiStatus}
@@ -4466,6 +4514,17 @@ export default function App() {
             setIsShortcutsOpen(true);
           }}
           preferences={preferences}
+        />
+      )}
+      {aiInstruction && (
+        <AiInstructionDialog
+          long={aiInstruction.long}
+          onClose={() => setAiInstruction(null)}
+          onSubmit={(instruction, combine) => {
+            setAiInstruction(null);
+            void startAiTransform({ kind: "custom", instruction, combine }, t.aiCustomTitle);
+          }}
+          scope={aiInstruction.scope}
         />
       )}
       {aiTransform && aiStatus && (

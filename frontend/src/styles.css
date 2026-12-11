@@ -5147,6 +5147,132 @@ button.time-grid-day-name:hover {
   white-space: pre-wrap;
 }
 
+/* Testo dell'AI mostrato formattato, come sarà nella nota. */
+.ai-rich {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ai-rich-plain {
+  white-space: pre-wrap;
+}
+
+.ai-rich > :first-child {
+  margin-top: 0;
+}
+
+.ai-rich > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-rich p {
+  margin: 0 0 8px;
+  white-space: normal;
+}
+
+.ai-rich :is(h1, h2, h3, h4, h5, h6) {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.ai-rich h1 {
+  font-size: 18px;
+}
+
+.ai-rich h2 {
+  font-size: 16px;
+}
+
+.ai-rich :is(ul, ol) {
+  margin: 0 0 8px;
+  padding-left: 22px;
+}
+
+.ai-rich :is(li, th, td, blockquote) > p:last-child {
+  margin-bottom: 0;
+}
+
+.ai-rich .ai-rich-tasks {
+  padding-left: 0;
+  list-style: none;
+}
+
+.ai-rich-tasks > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ai-rich blockquote {
+  margin: 0 0 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--soft-ink);
+}
+
+.ai-rich code {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.ai-rich pre {
+  overflow-x: auto;
+  margin: 0 0 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.ai-rich a {
+  color: var(--accent);
+}
+
+.ai-rich-table {
+  overflow-x: auto;
+  margin: 0 0 10px;
+}
+
+.ai-rich table {
+  border-collapse: collapse;
+}
+
+.ai-rich :is(th, td) {
+  min-width: 70px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  overflow-wrap: break-word;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ai-rich th {
+  background: var(--selection);
+  font-weight: 700;
+}
+
+.ai-result-dialog > .ai-question {
+  margin: 0;
+}
+
+.ai-long-text-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--soft-ink);
+  font-size: 13px;
+}
+
+.ai-instruction-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .ai-diff ins {
   background: color-mix(in srgb, #7fbf6a 30%, transparent);
   text-decoration: none;

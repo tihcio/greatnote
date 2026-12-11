@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { diffWords } from "../../lib/diff";
 import { errorMessage } from "../../lib/format";
 import PlannerDialog from "../PlannerDialog";
+import MarkdownView from "./MarkdownView";
 import { aiApi, newRequestId } from "./aiApi";
 import { needsConfirmation, useRememberConsent } from "./remoteConsent";
 import type { AiStatus, Provenance, TransformAction } from "./aiApi";
@@ -11,7 +12,7 @@ import type { AiStatus, Provenance, TransformAction } from "./aiApi";
 export interface AiTransformRequest {
   action: TransformAction;
   label: string;
-  /** Testo inviato: la selezione o l'intera nota. */
+  /** Testo inviato (Markdown): la selezione o l'intera nota. */
   text: string;
   scope: "selection" | "note";
   noteId: string | null;
@@ -41,6 +42,8 @@ export default function AiResultDialog({ request, status, onStatus, onApply, onC
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"original" | "result" | "diff">("result");
   const [notice, setNotice] = useState<string | null>(null);
+  /** Avanzamento di un testo lungo, elaborato a parti. */
+  const [progress, setProgress] = useState<string | null>(null);
   const requestId = useRef<string | null>(null);
 
   const run = useCallback(async () => {
@@ -50,9 +53,13 @@ export default function AiResultDialog({ request, status, onStatus, onApply, onC
     setResult("");
     setError(null);
     setNotice(null);
+    setProgress(null);
     try {
-      const answer = await aiApi.transform(id, request.noteId, request.action, request.text, (delta) => {
-        if (requestId.current === id) setResult((current) => current + delta);
+      const answer = await aiApi.transform(id, request.noteId, request.action, request.text, (event) => {
+        if (requestId.current !== id) return;
+        if (event.kind === "delta") setResult((current) => current + event.text);
+        else if (event.kind === "reset") setResult("");
+        else setProgress(event.merging ? t.aiMergingParts : t.aiPartProgress(event.current, event.total));
       });
       if (requestId.current !== id) return;
       setResult(answer.text);
@@ -108,13 +115,20 @@ export default function AiResultDialog({ request, status, onStatus, onApply, onC
         <p className="data-hint">
           {request.scope === "selection" ? t.aiScopeSelection : t.aiScopeNote} ·{" "}
           {t.aiCharacters(request.text.length)}
+          {request.text.length > status.part_chars && ` · ${t.aiLongText}`}
         </p>
+        {request.action.kind === "custom" && <p className="ai-question">{request.action.instruction}</p>}
         {phase === "confirm" && (
           <div className="ai-remote-warning" role="note">
             <strong>{t.aiRemoteTitle}</strong>
             <p>{t.aiRemoteTextMessage(status.host)}</p>
             {consent.checkbox}
           </div>
+        )}
+        {phase === "running" && progress && (
+          <p className="data-hint ai-part-progress" role="status">
+            {progress}
+          </p>
         )}
         {phase !== "confirm" && phase !== "error" && (
           <>
@@ -163,11 +177,15 @@ export default function AiResultDialog({ request, status, onStatus, onApply, onC
               </div>
             ) : view === "original" && phase === "done" ? (
               <div className="ai-output ai-original" aria-label={t.aiOriginal}>
-                {request.text}
+                {request.text && <MarkdownView markdown={request.text} />}
               </div>
             ) : (
               <div aria-busy={phase === "running"} aria-live="polite" className="ai-output">
-                {result || (phase === "running" ? t.aiThinking : "")}
+                {result ? (
+                  <MarkdownView markdown={result} streaming={phase === "running"} />
+                ) : (
+                  phase === "running" && t.aiThinking
+                )}
               </div>
             )}
           </>

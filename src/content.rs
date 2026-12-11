@@ -1415,10 +1415,86 @@ enum MarkdownEntry {
 }
 
 pub fn markdown_to_document(markdown: &str) -> ParsedDocument {
-    let options = Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TABLES
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let (mut document, metadata) = parse_markdown(markdown, true, false);
+    let front_matter = parse_front_matter(&metadata);
+    let title = match front_matter.title.as_deref() {
+        Some(title) => {
+            take_leading_title(&mut document, Some(title));
+            Some(title.to_owned())
+        }
+        None => take_leading_title(&mut document, None),
+    };
+    ParsedDocument {
+        title,
+        document,
+        front_matter,
+    }
+}
+
+/// Converte un frammento Markdown, per esempio una risposta dell'AI, senza
+/// cercarvi titolo e metadati: un titolo iniziale resta nel contenuto. Con
+/// `keep_line_breaks` gli a capo semplici restano a capo, invece di
+/// diventare spazi.
+pub fn markdown_fragment_to_document(markdown: &str, keep_line_breaks: bool) -> Value {
+    parse_markdown(strip_markdown_fence(markdown), false, keep_line_breaks).0
+}
+
+/// Alcuni modelli racchiudono l'intera risposta in un blocco di codice
+/// `markdown`: restituisce il suo contenuto. Gli altri testi non cambiano.
+pub fn strip_markdown_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    let Some((first, rest)) = trimmed.split_once('\n') else {
+        return text;
+    };
+    let fence_length = first.chars().take_while(|c| *c == '`').count();
+    let language = first[fence_length..].trim().to_ascii_lowercase();
+    if fence_length < 3 || !matches!(language.as_str(), "markdown" | "md") {
+        return text;
+    }
+    let fence = &first[..fence_length];
+    match rest.strip_suffix(fence) {
+        // Una recinzione uguale all'interno chiuderebbe prima il blocco: il
+        // testo è fatto di più parti e resta com'è.
+        Some(body)
+            if (body.is_empty() || body.ends_with('\n'))
+                && !body.lines().any(|line| line.trim_end() == fence) =>
+        {
+            body.trim()
+        }
+        _ => text,
+    }
+}
+
+/// Markdown di un documento da inviare all'AI: conserva la formattazione
+/// (titoli, elenchi, tabelle, link) e toglie ciò che l'AI non deve o non
+/// può leggere, cioè testi cifrati e immagini.
+pub fn document_to_ai_markdown(document: &Value) -> String {
+    blocks_to_markdown(children(&without_opaque_nodes(document)))
+}
+
+fn without_opaque_nodes(node: &Value) -> Value {
+    let Value::Object(object) = node else {
+        return node.clone();
+    };
+    let mut output = object.clone();
+    if let Some(Value::Array(items)) = object.get("content") {
+        let kept = items
+            .iter()
+            .filter(|item| !matches!(node_type(item), "encryptedText" | "image"))
+            .map(without_opaque_nodes)
+            .collect();
+        output.insert("content".to_owned(), Value::Array(kept));
+    }
+    Value::Object(output)
+}
+
+/// Documento e testo dei metadati YAML (vuoto se `with_metadata` è falso).
+fn parse_markdown(markdown: &str, with_metadata: bool, keep_line_breaks: bool) -> (Value, String) {
+    let mut options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    if with_metadata {
+        options |= Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    }
     let mut builder = DocumentBuilder::new(false);
     let mut entries: Vec<MarkdownEntry> = Vec::new();
     let mut metadata = String::new();
@@ -1555,6 +1631,7 @@ pub fn markdown_to_document(markdown: &str) -> ParsedDocument {
                     _ => {}
                 }
             }
+            Event::SoftBreak if keep_line_breaks => builder.hard_break(),
             Event::SoftBreak => builder.add_text(" "),
             Event::HardBreak => builder.hard_break(),
             Event::Rule => builder.rule(),
@@ -1568,20 +1645,7 @@ pub fn markdown_to_document(markdown: &str) -> ParsedDocument {
         }
     }
 
-    let front_matter = parse_front_matter(&metadata);
-    let mut document = builder.finish();
-    let title = match front_matter.title.as_deref() {
-        Some(title) => {
-            take_leading_title(&mut document, Some(title));
-            Some(title.to_owned())
-        }
-        None => take_leading_title(&mut document, None),
-    };
-    ParsedDocument {
-        title,
-        document,
-        front_matter,
-    }
+    (builder.finish(), metadata)
 }
 
 fn heading_level(level: HeadingLevel) -> u8 {
@@ -2263,6 +2327,49 @@ mod tests {
         assert_eq!(parsed.front_matter.updated_at, front_matter.updated_at);
         assert_eq!(parsed.front_matter.notebook.as_deref(), Some("Lavoro"));
         validate_document(&parsed.document).expect("imported document is valid");
+    }
+
+    #[test]
+    fn ai_fragments_keep_headings_tables_and_line_breaks() {
+        let answer = "```markdown\n# Spese\n\nPrima\nSeconda\n\n| Voce | Euro |\n| --- | --- |\n| **Pane** | 3 |\n```";
+        let document = markdown_fragment_to_document(answer, false);
+        let blocks = children(&document);
+        assert_eq!(node_type(&blocks[0]), "heading", "{document}");
+        assert_eq!(blocks[1]["content"][0]["text"], "Prima Seconda");
+        assert_eq!(node_type(&blocks[2]), "table");
+        assert_eq!(blocks[2]["content"][0]["content"][0]["type"], "tableHeader");
+        let document = markdown_fragment_to_document(answer, true);
+        assert_eq!(children(&document)[1]["content"][1]["type"], "hardBreak");
+        // Una riga orizzontale iniziale non apre un blocco di metadati.
+        let document = markdown_fragment_to_document("---\ntitle: x\n---\n\ntesto", false);
+        assert!(to_plain_text(&document).contains("title: x"));
+        // I blocchi di codice veri e le risposte in più parti non cambiano.
+        for text in [
+            "```rust\nfn main() {}\n```",
+            "```md\na\n```\n\npoi\n\n```md\nb\n```",
+            "```",
+        ] {
+            assert_eq!(strip_markdown_fence(text), text);
+        }
+    }
+
+    #[test]
+    fn ai_markdown_keeps_formatting_and_drops_secrets_and_images() {
+        let document = json!({"type": "doc", "content": [
+            {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Piano"}]},
+            {"type": "image", "attrs": {"attachmentId": "a", "alt": "foto"}},
+            {"type": "encryptedText", "attrs": {"ciphertext": "SEGRETO", "hint": "banca"}},
+            {"type": "blockquote", "content": [
+                {"type": "encryptedText", "attrs": {"ciphertext": "SEGRETO"}},
+                {"type": "paragraph", "content": [
+                    {"type": "text", "text": "ore 9", "marks": [{"type": "bold"}]}
+                ]}
+            ]}
+        ]});
+        assert_eq!(
+            document_to_ai_markdown(&document),
+            "## Piano\n\n> **ore 9**"
+        );
     }
 
     #[test]

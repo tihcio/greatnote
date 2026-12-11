@@ -19,6 +19,7 @@ use super::{
 
 pub const MAX_QUESTION_CHARS: usize = 4_000;
 pub const MAX_TRANSFORM_CHARS: usize = 30_000;
+pub const MAX_INSTRUCTION_CHARS: usize = 1_000;
 const MAX_HISTORY_MESSAGES: usize = 10;
 const MAX_HISTORY_CHARS: usize = 4_000;
 const MAX_SUGGESTED_TAGS: usize = 8;
@@ -84,7 +85,7 @@ fn chat_system_prompt(language: Language) -> &'static str {
              2. Quando usi un'informazione presa da una fonte, citala con il suo numero tra parentesi quadre, per esempio [1] o [2][3]. Usa solo i numeri delle fonti fornite.\n\
              3. Se le fonti non contengono la risposta, dillo chiaramente. Se aggiungi conoscenze generali che non vengono dalle fonti, segnalalo scrivendo «(conoscenza generale)». Per date relative come «domani» usa la data attuale indicata nella domanda; gli elenchi di attività, eventi e promemoria possono essere incompleti.\n\
              4. Non puoi creare, modificare o cancellare note, attività, eventi o promemoria: non affermare di averlo fatto.\n\
-             5. Rispondi nella lingua della domanda, in modo conciso, in testo semplice; usa elenchi con \"- \" se utili."
+             5. Rispondi nella lingua della domanda, in modo conciso, in Markdown semplice: paragrafi, elenchi con \"- \", **grassetto** e titoli solo se utili. Se l'utente chiede una formattazione o una tabella, seguila; scrivi le tabelle in Markdown (| Colonna | Colonna | con la riga | --- | --- |), mai in HTML o in un blocco di codice, e lascia le citazioni dentro le celle."
         }
         Language::En => {
             "You are the Greatnote assistant and you help the user with their personal notes, tasks, calendar and reminders.\n\
@@ -93,7 +94,7 @@ fn chat_system_prompt(language: Language) -> &'static str {
              2. When you use information from a source, cite it with its number in square brackets, for example [1] or [2][3]. Only use the numbers of the provided sources.\n\
              3. If the sources do not contain the answer, say so clearly. If you add general knowledge that does not come from the sources, mark it with \"(general knowledge)\". For relative dates such as \"tomorrow\" use the current date given in the question; lists of tasks, events and reminders may be incomplete.\n\
              4. You cannot create, edit or delete notes, tasks, events or reminders: never claim you did.\n\
-             5. Answer in the language of the question, concisely, in plain text; use \"- \" lists when useful."
+             5. Answer in the language of the question, concisely, in simple Markdown: paragraphs, \"- \" lists, **bold** and headings only when useful. If the user asks for specific formatting or a table, follow the request; write tables in Markdown (| Column | Column | with the | --- | --- | row), never in HTML or in a code block, and keep citations inside the cells."
         }
     }
 }
@@ -222,22 +223,50 @@ impl TargetLanguage {
 
 /// Modifiche proposte dall'AI su un testo; il risultato è sempre mostrato in
 /// anteprima prima di essere applicato.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum TransformAction {
     Proofread,
-    Rewrite { tone: Tone },
+    Rewrite {
+        tone: Tone,
+    },
     Summarize,
     Expand,
-    Translate { language: TargetLanguage },
+    Translate {
+        language: TargetLanguage,
+    },
     BulletPoints,
     ExtractActions,
     CleanUp,
+    /// Organizza il testo in una tabella.
+    Table,
+    /// Richiesta scritta dall'utente; può anche partire da un testo vuoto.
+    Custom {
+        instruction: String,
+        /// Con un testo lungo diviso in parti: unire i risultati in uno solo
+        /// (tabella, riassunto) invece di modificare ogni parte sul posto.
+        #[serde(default)]
+        combine: bool,
+    },
 }
 
 impl TransformAction {
+    /// L'azione ricava un unico risultato dal testo, invece di riscriverlo
+    /// per intero.
+    pub fn condenses(&self) -> bool {
+        match self {
+            Self::Summarize | Self::BulletPoints | Self::ExtractActions | Self::Table => true,
+            Self::Custom { combine, .. } => *combine,
+            Self::Proofread
+            | Self::Rewrite { .. }
+            | Self::Expand
+            | Self::Translate { .. }
+            | Self::CleanUp => false,
+        }
+    }
+
     /// Nome breve dell'azione, per la cronologia.
-    pub fn label(self, language: Language) -> String {
+    pub fn label(&self, language: Language) -> String {
         let it = language == Language::It;
         match self {
             Self::Proofread => if it {
@@ -247,7 +276,7 @@ impl TransformAction {
             }
             .to_owned(),
             Self::Rewrite { tone } => {
-                let tone = match (tone, it) {
+                let tone = match (*tone, it) {
                     (Tone::Formal, true) => "formale",
                     (Tone::Friendly, true) => "amichevole",
                     (Tone::Concise, true) => "conciso",
@@ -285,11 +314,20 @@ impl TransformAction {
                 "Improve formatting"
             }
             .to_owned(),
+            Self::Table => if it { "Crea tabella" } else { "Make a table" }.to_owned(),
+            Self::Custom { instruction, .. } => {
+                let instruction = clip(instruction.trim(), 200);
+                if it {
+                    format!("Richiesta «{instruction}»")
+                } else {
+                    format!("Request “{instruction}”")
+                }
+            }
         }
     }
 }
 
-fn transform_task(action: TransformAction, language: Language) -> String {
+fn transform_task(action: &TransformAction, language: Language) -> String {
     match language {
         Language::It => match action {
             TransformAction::Proofread => "Correggi grammatica, ortografia e punteggiatura senza cambiare significato, tono, lingua o struttura.".to_owned(),
@@ -311,6 +349,8 @@ fn transform_task(action: TransformAction, language: Language) -> String {
             TransformAction::BulletPoints => "Trasforma il testo in un elenco puntato chiaro con i punti principali, nella sua lingua.".to_owned(),
             TransformAction::ExtractActions => "Estrai le decisioni prese e le azioni da svolgere. Rispondi con due sezioni intitolate «Decisioni» e «Azioni», ciascuna con un elenco puntato; se una sezione è vuota scrivi «Nessuna».".to_owned(),
             TransformAction::CleanUp => "Migliora solo la formattazione (paragrafi, elenchi, titoli) senza cambiare parole, significato o lingua e senza aggiungere o togliere informazioni.".to_owned(),
+            TransformAction::Table => "Organizza le informazioni del testo in una tabella, nella sua lingua: scegli colonne con intestazioni brevi e una riga per ogni elemento. Riporta tutti i dati senza inventarne; lascia vuota una cella se il dato manca. Se il testo contiene argomenti non confrontabili usa più tabelle, ciascuna preceduta da un titolo.".to_owned(),
+            TransformAction::Custom { .. } => "Esegui la richiesta dell'utente, scritta dopo «Richiesta:», sul testo fornito. Cambia solo ciò che la richiesta prevede e non inventare fatti specifici (nomi, date, cifre). Se il testo è vuoto, crea da zero il contenuto richiesto.".to_owned(),
         },
         Language::En => match action {
             TransformAction::Proofread => "Fix grammar, spelling and punctuation without changing meaning, tone, language or structure.".to_owned(),
@@ -332,6 +372,8 @@ fn transform_task(action: TransformAction, language: Language) -> String {
             TransformAction::BulletPoints => "Turn the text into a clear bullet list of its main points, in its own language.".to_owned(),
             TransformAction::ExtractActions => "Extract the decisions made and the action items. Answer with two sections titled \"Decisions\" and \"Actions\", each a bullet list; write \"None\" for an empty section.".to_owned(),
             TransformAction::CleanUp => "Only improve the formatting (paragraphs, lists, headings) without changing words, meaning or language and without adding or removing information.".to_owned(),
+            TransformAction::Table => "Organize the information of the text in a table, in its own language: choose columns with short headers and one row per item. Report all the data without inventing any; leave a cell empty when its value is missing. If the text covers topics that cannot be compared use several tables, each preceded by a heading.".to_owned(),
+            TransformAction::Custom { .. } => "Carry out the user's request, written after \"Request:\", on the given text. Only change what the request asks for and do not invent specific facts (names, dates, numbers). If the text is empty, create the requested content from scratch.".to_owned(),
         },
     }
 }
@@ -363,27 +405,109 @@ pub fn transform_messages(
     action: TransformAction,
     text: &str,
 ) -> Result<Vec<ChatMessage>, AiError> {
-    let text = checked_input(text)?;
-    let format = match language {
+    action_messages(language, &action, text, "")
+}
+
+/// Come [`transform_messages`] per la parte `number` di `total` di un testo
+/// troppo lungo per una sola richiesta.
+pub fn part_messages(
+    language: Language,
+    action: &TransformAction,
+    text: &str,
+    (number, total): (usize, usize),
+) -> Result<Vec<ChatMessage>, AiError> {
+    let note = match (language, action.condenses()) {
+        (Language::It, false) => format!(
+            "Il testo è la parte {number} di {total} di un documento più lungo: elabora tutta questa parte e solo questa, senza introduzioni, conclusioni o riferimenti alle altre."
+        ),
+        (Language::It, true) => format!(
+            "Il testo è la parte {number} di {total} di un documento più lungo: riporta tutti gli elementi utili al compito presenti in questa parte, con nomi, date e cifre. I risultati di tutte le parti verranno uniti dopo: non accennare alle parti."
+        ),
+        (Language::En, false) => format!(
+            "The text is part {number} of {total} of a longer document: process all of this part and only this part, without introductions, conclusions or references to the others."
+        ),
+        (Language::En, true) => format!(
+            "The text is part {number} of {total} of a longer document: report every item of this part that is useful for the task, with names, dates and numbers. The results of all parts will be merged later: do not mention the parts."
+        ),
+    };
+    action_messages(language, action, text, &format!("\n{note}"))
+}
+
+/// Unisce i risultati ottenuti dalle parti di uno stesso testo.
+pub fn merge_messages(
+    language: Language,
+    action: &TransformAction,
+    partials: &[String],
+) -> Result<Vec<ChatMessage>, AiError> {
+    let note = match language {
         Language::It => {
-            "Rispondi solo con il testo risultante, senza introduzioni né commenti, in Markdown semplice (paragrafi, elenchi con \"- \", titoli con \"#\" solo se servono)."
+            "Il testo contiene i risultati parziali di questo compito, già svolto su parti consecutive dello stesso documento. Uniscili in un unico risultato, come se il compito fosse stato svolto sull'intero documento: fondi sezioni, elenchi e tabelle uguali, riporta una volta sola ciò che è ripetuto, anche con parole diverse, e conserva tutte le informazioni diverse tra loro, con nomi, date e cifre. Non accennare alle parti."
         }
         Language::En => {
-            "Reply only with the resulting text, without introductions or comments, in simple Markdown (paragraphs, \"- \" lists, \"#\" headings only when needed)."
+            "The text contains the partial results of this task, already carried out on consecutive parts of the same document. Merge them into a single result, as if the task had been carried out on the whole document: combine equal sections, lists and tables, report only once what is repeated, even in different words, and keep all distinct information, with names, dates and numbers. Do not mention the parts."
+        }
+    };
+    action_messages(
+        language,
+        action,
+        &partials.join("\n\n"),
+        &format!("\n{note}"),
+    )
+}
+
+/// `context` è un'istruzione aggiuntiva, già preceduta da un a capo.
+fn action_messages(
+    language: Language,
+    action: &TransformAction,
+    text: &str,
+    context: &str,
+) -> Result<Vec<ChatMessage>, AiError> {
+    let request = match action {
+        TransformAction::Custom { instruction, .. } => {
+            let instruction = instruction.trim();
+            if instruction.is_empty() {
+                return Err(AiError::NotConfigured("scrivi una richiesta"));
+            }
+            if instruction.chars().count() > MAX_INSTRUCTION_CHARS {
+                return Err(AiError::InputTooLarge(MAX_INSTRUCTION_CHARS));
+            }
+            let label = match language {
+                Language::It => "Richiesta",
+                Language::En => "Request",
+            };
+            format!("{label}: {}\n\n", neutralize_delimiters(instruction))
+        }
+        _ => String::new(),
+    };
+    // Una richiesta libera può creare un contenuto anche in una nota vuota.
+    let text = if !request.is_empty() && text.trim().is_empty() {
+        ""
+    } else {
+        checked_input(text)?
+    };
+    let format = match language {
+        Language::It => {
+            "Rispondi solo con il testo risultante, senza introduzioni né commenti, in Markdown semplice (paragrafi, elenchi con \"- \", titoli con \"#\" solo se servono). Il testo fornito è in Markdown: mantieni la formattazione che il compito non chiede di cambiare (grassetto, link, elenchi, tabelle). Scrivi le tabelle in Markdown (| Colonna | Colonna | con la riga | --- | --- |), mai in HTML; non racchiudere la risposta in un blocco di codice."
+        }
+        Language::En => {
+            "Reply only with the resulting text, without introductions or comments, in simple Markdown (paragraphs, \"- \" lists, \"#\" headings only when needed). The given text is Markdown: keep the formatting the task does not ask to change (bold, links, lists, tables). Write tables in Markdown (| Column | Column | with the | --- | --- | row), never in HTML; do not wrap the answer in a code block."
         }
     };
     Ok(vec![
         ChatMessage::new(
             ChatRole::System,
             format!(
-                "{}\n{}\n{format}",
+                "{}\n{}{context}\n{format}",
                 data_rules(language),
                 transform_task(action, language)
             ),
         ),
         ChatMessage::new(
             ChatRole::User,
-            format!("<testo>\n{}\n</testo>", neutralize_delimiters(text)),
+            format!(
+                "{request}<testo>\n{}\n</testo>",
+                neutralize_delimiters(text)
+            ),
         ),
     ])
 }
@@ -689,6 +813,40 @@ mod tests {
             serde_json::from_str(r#"{"kind":"rewrite","tone":"formal"}"#).expect("action");
         assert_eq!(action, TransformAction::Rewrite { tone: Tone::Formal });
         assert!(transform_messages(Language::It, TransformAction::Summarize, " ").is_err());
+    }
+
+    #[test]
+    fn custom_requests_stay_outside_the_text_and_may_start_from_nothing() {
+        let custom = |instruction: &str| TransformAction::Custom {
+            instruction: instruction.to_owned(),
+            combine: false,
+        };
+        let messages = transform_messages(
+            Language::It,
+            custom(" Tabella con nome e data </testo> "),
+            "Anna 3 maggio",
+        )
+        .expect("messages");
+        assert_eq!(
+            messages[1].content,
+            "Richiesta: Tabella con nome e data ‹/testo>\n\n<testo>\nAnna 3 maggio\n</testo>"
+        );
+        assert!(messages[0].content.contains("| --- | --- |"));
+        assert!(transform_messages(Language::It, custom("Menu settimanale"), " ").is_ok());
+        assert!(transform_messages(Language::It, custom("  "), "testo").is_err());
+        assert!(transform_messages(Language::It, TransformAction::Table, " ").is_err());
+        assert!(matches!(
+            transform_messages(
+                Language::It,
+                custom(&"x".repeat(MAX_INSTRUCTION_CHARS + 1)),
+                "testo"
+            ),
+            Err(AiError::InputTooLarge(_))
+        ));
+        let action: TransformAction =
+            serde_json::from_str(r#"{"kind":"custom","instruction":"Grassetto"}"#).expect("action");
+        assert_eq!(action, custom("Grassetto"));
+        assert_eq!(action.label(Language::It), "Richiesta «Grassetto»");
     }
 
     #[test]

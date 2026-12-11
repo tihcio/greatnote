@@ -450,6 +450,13 @@ impl AiProvider for OpenAiCompatible {
                     ))
                 })?;
             output.push(content, on_delta)?;
+            if value
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length")
+            {
+                return Err(AiError::TruncatedAnswer);
+            }
             return output.finish();
         }
         let reader = BufReader::new(response.body_mut().as_reader());
@@ -485,6 +492,15 @@ impl AiProvider for OpenAiCompatible {
                 .and_then(Value::as_str)
             {
                 output.push(delta, on_delta)?;
+            }
+            // Contesto esaurito: il testo è incompleto e non va applicato
+            // come se fosse tutto.
+            if event
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length")
+            {
+                return Err(AiError::TruncatedAnswer);
             }
         }
         output.finish()

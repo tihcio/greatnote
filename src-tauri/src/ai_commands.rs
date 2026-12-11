@@ -20,18 +20,16 @@ use greatnote_core::{
         claude_code::{self, ClaudeCode, ClaudeCodeStatus},
         history::{HistoryEntry, HistoryKind, HistorySource, NewHistoryEntry},
         index::{AiIndexStatus, IndexProgress, IndexReport, SemanticResult, index_pending_notes},
+        long_text::{self, LongTextEvent, Step, part_chars},
         planner_context::describe_now,
-        prompt::{
-            self, Language, MAX_QUESTION_CHARS, SuggestedTask, TransformAction, parse_tags,
-            parse_tasks,
-        },
+        prompt::{self, Language, MAX_QUESTION_CHARS, SuggestedTask, TransformAction, parse_tags},
         provider::{AiProvider, ApiKey, ChatMessage, OpenAiCompatible, Provenance},
         retrieval::{
             ContextSource, RetrievalMethod, SourceKind, SourceRef, SourceTarget, renumber,
         },
         settings::{AiSettings, Endpoint, OcrEngine, ProviderKind},
     },
-    content::{markdown_to_document, to_plain_text},
+    content::{document_to_ai_markdown, markdown_fragment_to_document, to_plain_text},
     ocr::{
         MAX_VISION_IMAGE_BYTES, TesseractInfo, is_context_overflow, prepare_for_vision,
         run_tesseract, tesseract_info, vision_prompt, vision_sizes,
@@ -267,6 +265,8 @@ pub struct AiStatus {
     pub host: String,
     pub index: AiIndexStatus,
     pub indexing: bool,
+    /// Testo per singola richiesta: uno più lungo viene elaborato a parti.
+    pub part_chars: usize,
 }
 
 fn status(database: &Database, jobs: &AiJobs) -> CommandResult<AiStatus> {
@@ -278,6 +278,7 @@ fn status(database: &Database, jobs: &AiJobs) -> CommandResult<AiStatus> {
         host: endpoint.host,
         index,
         indexing: jobs.is_indexing(),
+        part_chars: part_chars(&settings),
         settings,
     })
 }
@@ -645,6 +646,42 @@ fn ensure_note_allowed(
     Ok(note)
 }
 
+/// Avanzamento di una modifica AI, inviato mentre è in corso.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum TransformEvent {
+    Delta {
+        text: String,
+    },
+    Progress {
+        merging: bool,
+        current: usize,
+        total: usize,
+    },
+    /// Si ricomincia con parti più piccole: il testo ricevuto va tolto.
+    Reset,
+}
+
+impl From<LongTextEvent<'_>> for TransformEvent {
+    fn from(event: LongTextEvent<'_>) -> Self {
+        match event {
+            LongTextEvent::Delta(text) => Self::Delta {
+                text: text.to_owned(),
+            },
+            LongTextEvent::Progress {
+                step,
+                current,
+                total,
+            } => Self::Progress {
+                merging: step == Step::Merge,
+                current,
+                total,
+            },
+            LongTextEvent::Reset => Self::Reset,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn ai_transform(
     app: AppHandle,
@@ -652,7 +689,7 @@ pub async fn ai_transform(
     note_id: Option<String>,
     action: TransformAction,
     text: String,
-    on_delta: Channel<String>,
+    on_event: Channel<TransformEvent>,
 ) -> CommandResult<AiTextResult> {
     blocking(app, move |app| {
         let jobs = app.state::<AiJobs>();
@@ -663,17 +700,18 @@ pub async fn ai_transform(
             ensure_note_allowed(&database, &settings, note_id)?;
         }
         let language = language(app);
-        let messages = prompt::transform_messages(language, action, &text).map_err(message)?;
+        let label = action.label(language);
         let provenance = provider.provenance(&settings.chat_model);
-        let result = provider.chat(
-            &settings.chat_model,
-            &messages,
-            0.3,
-            &guard.cancel,
-            &mut |delta| {
-                let _ = on_delta.send(delta.to_owned());
-            },
-        );
+        let result = long_text::Request {
+            provider: provider.as_ref(),
+            model: &settings.chat_model,
+            language,
+            cancel: &guard.cancel,
+            part_chars: part_chars(&settings),
+        }
+        .transform(&action, &text, &mut |event| {
+            let _ = on_event.send(event.into());
+        });
         let excerpt: String = text.trim().chars().take(300).collect();
         remember(
             &database,
@@ -682,7 +720,11 @@ pub async fn ai_transform(
             HistoryKind::Transform,
             None,
             note_id.as_deref(),
-            &format!("{}: {excerpt}", action.label(language)),
+            &if excerpt.is_empty() {
+                label
+            } else {
+                format!("{label}: {excerpt}")
+            },
             Vec::new(),
             result.as_deref(),
         );
@@ -787,7 +829,11 @@ pub async fn ai_suggest_tags(
         let messages = prompt::tag_messages(
             language(app),
             &note.title,
-            &to_plain_text(&note.content),
+            // Per i tag basta l'inizio di una nota più lunga del contesto.
+            &to_plain_text(&note.content)
+                .chars()
+                .take(part_chars(&settings))
+                .collect::<String>(),
             &existing,
         )
         .map_err(message)?;
@@ -839,23 +885,19 @@ pub async fn ai_extract_tasks(
         let database = app.state::<Database>();
         let (settings, provider) = chat_provider(&database)?;
         let note = ensure_note_allowed(&database, &settings, &note_id)?;
-        let messages = prompt::task_messages(
-            language(app),
+        let provenance = provider.provenance(&settings.chat_model);
+        let result = long_text::Request {
+            provider: provider.as_ref(),
+            model: &settings.chat_model,
+            language: language(app),
+            cancel: &guard.cancel,
+            part_chars: part_chars(&settings),
+        }
+        .extract_tasks(
             &note.title,
             &to_plain_text(&note.content),
             &get_time_context().today,
-        )
-        .map_err(message)?;
-        let provenance = provider.provenance(&settings.chat_model);
-        let result = provider
-            .chat(
-                &settings.chat_model,
-                &messages,
-                0.1,
-                &guard.cancel,
-                &mut |_| {},
-            )
-            .and_then(|answer| parse_tasks(&answer));
+        );
         let listed = result.as_ref().map(|tasks| {
             tasks
                 .iter()
@@ -886,13 +928,27 @@ pub async fn ai_extract_tasks(
 }
 
 /// Converte il Markdown prodotto dall'AI nel formato dei documenti, per
-/// inserirlo nell'editor quando l'utente applica una proposta.
+/// mostrarlo formattato e per inserirlo nell'editor quando l'utente applica
+/// una proposta. `keep_line_breaks` conserva gli a capo semplici (chat).
 #[tauri::command]
-pub fn ai_markdown_to_document(markdown: String) -> CommandResult<Value> {
+pub fn ai_markdown_to_document(
+    markdown: String,
+    keep_line_breaks: Option<bool>,
+) -> CommandResult<Value> {
     if markdown.chars().count() > MAX_MARKDOWN_CHARS {
         return Err(message(AiError::InputTooLarge(MAX_MARKDOWN_CHARS)));
     }
-    Ok(markdown_to_document(&markdown).document)
+    Ok(markdown_fragment_to_document(
+        &markdown,
+        keep_line_breaks.unwrap_or(false),
+    ))
+}
+
+/// Markdown della nota o della selezione da inviare a `ai_transform`, senza
+/// testi cifrati né immagini.
+#[tauri::command]
+pub fn ai_document_to_markdown(document: Value) -> String {
+    document_to_ai_markdown(&document)
 }
 
 // ---------------------------------------------------------------------------

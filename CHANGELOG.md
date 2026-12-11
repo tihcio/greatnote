@@ -4,6 +4,45 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.27 — 2026-12-11
+
+### Aggiunto
+
+- AI sulla nota: **Crea tabella** e **Richiesta libera…**, per chiedere con
+  parole tue come formattare o trasformare il testo («tabella con Nome, Data
+  e Importo», «metti in grassetto gli importi»). Funziona anche in una nota
+  vuota, per creare un contenuto da zero.
+- Assistente AI: le risposte possono contenere tabelle, elenchi, titoli e
+  grassetto e sono mostrate formattate. **Crea nota** salva una risposta in
+  una nuova nota, con l'elenco delle fonti citate; **Copia** la copia.
+
+### Modificato
+
+- Le modifiche AI ricevono il testo con la sua formattazione e la
+  mantengono: prima grassetto, link, elenchi e tabelle andavano persi.
+- L'anteprima delle modifiche AI e la cronologia mostrano il risultato
+  formattato, come sarà nella nota.
+- Testi lunghi, come la trascrizione di una riunione: le modifiche AI non si
+  fermano più a 30.000 caratteri (ADR 0041). Il testo viene elaborato a
+  parti, con l'avanzamento, e i risultati vengono uniti. Il limite è ora di
+  400.000 caratteri, circa otto ore di parlato.
+- Se si selezionano più celle di una tabella, l'AI lavora su tutta la
+  tabella.
+
+### Corretto
+
+- **Estrai attività** ignorava senza avvisare il testo oltre i 30.000
+  caratteri: ora legge tutta la nota.
+- Una risposta AI interrotta perché il modello ha finito lo spazio non viene
+  più presentata come completa: si riprova con parti più piccole, oppure
+  compare un errore.
+- **Sostituisci** con un risultato AI non elimina più le immagini presenti
+  nel testo: in quel caso il risultato viene inserito sotto.
+- Un titolo all'inizio del risultato AI non va più perso inserendolo nella
+  nota.
+- Sostituire alcune parole di un paragrafo con un risultato AI non spezza
+  più il paragrafo.
+
 ## 0.2.26 — 2026-12-10
 
 ### Corretto

@@ -50,6 +50,30 @@ pub fn chunk_text(text: &str) -> Vec<Chunk> {
     chunks
 }
 
+/// Divide un testo in parti di al massimo `max_chars` caratteri con gli
+/// stessi criteri di [`chunk_text`], senza limite al numero di parti. Il
+/// taglio cade nella seconda metà della parte, così restano di misura simile.
+pub fn split_text(text: &str, max_chars: usize) -> Vec<String> {
+    let characters: Vec<char> = text.trim().chars().collect();
+    let max_chars = max_chars.max(2);
+    let mut parts = Vec::new();
+    let mut start = 0;
+    while start < characters.len() {
+        let limit = (start + max_chars).min(characters.len());
+        let end = if limit == characters.len() {
+            limit
+        } else {
+            best_break(&characters, start + max_chars / 2, limit).unwrap_or(limit)
+        };
+        let part: String = characters[start..end].iter().collect();
+        if !part.trim().is_empty() {
+            parts.push(part.trim().to_owned());
+        }
+        start = end;
+    }
+    parts
+}
+
 fn best_break(characters: &[char], from: usize, limit: usize) -> Option<usize> {
     let window = from..limit;
     let find_last =
@@ -108,6 +132,20 @@ mod tests {
             .join(" ");
         let words = |value: &str| value.split_whitespace().count();
         assert_eq!(words(&joined), words(&text));
+    }
+
+    #[test]
+    fn parts_respect_the_limit_and_lose_nothing() {
+        let text = (0..900)
+            .map(|index| format!("Paragrafo {index} con àccenti."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let parts = split_text(&text, 1_000);
+        assert!(parts.iter().all(|part| part.chars().count() <= 1_000));
+        assert_eq!(parts.join("\n\n"), text);
+        assert_eq!(split_text("  breve ", 1_000), ["breve"]);
+        assert!(split_text(" \n ", 1_000).is_empty());
+        assert_eq!(split_text(&"x".repeat(25), 10).concat().len(), 25);
     }
 
     #[test]

@@ -825,6 +825,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             ai_commands::ai_suggest_tags,
             ai_commands::ai_extract_tasks,
             ai_commands::ai_markdown_to_document,
+            ai_commands::ai_document_to_markdown,
             ai_commands::start_ai_indexing,
             ai_commands::cancel_ai_indexing,
             ai_commands::clear_ai_index,

@@ -31,6 +31,26 @@
       window.__RECORDINGS__ = recordings;
       const now = new Date().toISOString();
       const doc = (text) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+      // Riduzione del convertitore Rust a ciò che usano i test: paragrafi,
+      // titoli, grassetto e tabelle.
+      const markdownDocument = (markdown) => {
+        const inline = (text) => text.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((part) =>
+          part.startsWith("**") ? { type: "text", text: part.slice(2, -2), marks: [{ type: "bold" }] } : { type: "text", text: part });
+        const paragraph = (text) => ({ type: "paragraph", content: inline(text) });
+        const content = markdown.trim().split(/\n{2,}/).map((block) => {
+          const heading = /^(#+) (.*)$/.exec(block);
+          if (heading) return { type: "heading", attrs: { level: heading[1].length }, content: inline(heading[2]) };
+          if (!block.startsWith("|")) return paragraph(block);
+          const rows = block.split("\n").filter((_, index) => index !== 1);
+          return { type: "table", content: rows.map((row, index) => ({
+            type: "tableRow",
+            content: row.split("|").slice(1, -1).map((cell) => ({
+              type: index === 0 ? "tableHeader" : "tableCell", content: [paragraph(cell.trim())],
+            })),
+          })) };
+        });
+        return { type: "doc", content };
+      };
       const notes = [
         { id: "11111111-1111-4111-8111-111111111111", notebook_id: "nb-1", title: "Riunione di lunedì", content: doc("Ordine del giorno e decisioni"), created_at: now, updated_at: now, is_pinned: true, archived_at: null },
         { id: "22222222-2222-4222-8222-222222222222", notebook_id: null, title: "Lista della spesa", content: doc("Pane latte uova"), created_at: now, updated_at: now, is_pinned: false, archived_at: null },
@@ -109,6 +129,7 @@
       const aiStatus = (settings) => ({
         settings, local: settings.provider !== "claude-code",
         host: settings.provider === "claude-code" ? "Anthropic (Claude Code)" : "localhost", indexing: false,
+        part_chars: 9000,
         index: { model: settings.embedding_model, indexed_notes: 2, pending_notes: 0, chunks: 2 },
       });
       const provenance = { host: "localhost", model: "modello-finto", local: true };
@@ -434,6 +455,11 @@
           host: remoteProvider() ? "Anthropic (Claude Code)" : "localhost", warning: null,
         }),
         ai_chat: (args) => {
+          if (args.question.includes("tabella")) {
+            const text = "| Cosa | Fonte |\n| --- | --- |\n| **Verbale** | [2] |";
+            stream(args.onDelta, [text]);
+            return { text, sources: [aiSource, aiTaskSource], provenance };
+          }
           stream(args.onDelta, ["Le decisioni sono nella riunione ", "[1]. Il verbale va inviato domani [2]."]);
           return {
             text: "Le decisioni sono nella riunione [1]. Il verbale va inviato domani [2].",
@@ -451,9 +477,17 @@
             ? "\n\n" + Array.from({ length: 6 }, (_, index) =>
                 `Punto ${index + 1}: sintesi sintetica di prova con abbastanza testo da occupare più righe nella finestra di anteprima, per controllare larghezza e altezza del dialog senza barre di scorrimento.`).join("\n\n")
             : "";
-          const text = "Ordine del giorno e decisioni corrette." + extra;
-          stream(args.onDelta, [text]);
-          return { text, provenance };
+          window.__AI_ACTION__ = args.action;
+          const text = args.action.kind === "table" || args.action.kind === "custom"
+            ? "## Riepilogo\n\n| Voce | Importo |\n| --- | --- |\n| **Pane** | 3 |\n| Latte | 2 |"
+            : "Ordine del giorno e decisioni corrette." + extra;
+          const long = args.text.length > 9000;
+          stream(args.onEvent, [
+            ...(long ? [{ kind: "progress", merging: false, current: 1, total: 2 }] : []),
+            { kind: "delta", text },
+          ]);
+          if (!long) return { text, provenance };
+          return new Promise((done) => setTimeout(() => done({ text, provenance }), 800));
         },
         get_mcp_status: () => mcpStatus,
         set_mcp_enabled: (args) => (mcpStatus = { ...mcpStatus, enabled: args.enabled }),
@@ -481,7 +515,20 @@
         },
         ai_suggest_tags: () => ({ tags: ["riunione", "importante"], provenance }),
         ai_extract_tasks: () => ({ tasks: [{ title: "Inviare il verbale", due_date: null }], provenance }),
-        ai_markdown_to_document: (args) => doc(args.markdown),
+        ai_markdown_to_document: (args) => markdownDocument(args.markdown),
+        ai_document_to_markdown: (args) => {
+          const text = (node) => node.text ?? (node.content ?? []).map(text).join("");
+          window.__AI_DOCUMENT__ = args.document;
+          if (window.__AI_LONG_TEXT__) return window.__AI_LONG_TEXT__;
+          return (args.document.content ?? []).map(text).filter(Boolean).join("\n\n");
+        },
+        create_note: (args) => {
+          const note = { id: `nota-${notes.length + 1}`, notebook_id: args.notebookId, title: args.title, content: args.content,
+            created_at: now, updated_at: now, is_pinned: false, archived_at: null };
+          notes.push(note);
+          visits.push(note.id);
+          return note;
+        },
         list_ai_history: () => aiHistory,
         get_ai_conversation: (args) => aiHistory.filter((entry) => entry.conversation_id === args.conversationId).reverse(),
         delete_ai_history_entry: (args) => {

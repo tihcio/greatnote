@@ -137,6 +137,146 @@ fn local_server_answers_with_citations() {
     assert!(comparison.contains("4.000") || comparison.contains("Marta"));
 }
 
+/// Formattazione e tabelle su richiesta con un modello reale: il risultato
+/// deve diventare una tabella vera nel documento.
+///
+/// ```text
+/// GREATNOTE_AI_URL=http://127.0.0.1:18574/v1 GREATNOTE_AI_CHAT_MODEL=gemma \
+/// cargo test --test ai_live tables -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "richiede un server AI locale: vedi la documentazione del file"]
+fn local_server_formats_text_and_builds_tables() {
+    use greatnote_core::{ai::provider::ChatMessage, content::markdown_fragment_to_document};
+
+    let url =
+        std::env::var("GREATNOTE_AI_URL").unwrap_or_else(|_| "http://localhost:11434/v1".into());
+    let model = std::env::var("GREATNOTE_AI_CHAT_MODEL").expect("GREATNOTE_AI_CHAT_MODEL");
+    let provider = OpenAiCompatible::new(
+        Endpoint::parse(&url).expect("endpoint"),
+        None,
+        Duration::from_secs(600),
+    );
+    let cancel = AtomicBool::new(false);
+    let ask = |messages: &[ChatMessage]| {
+        let answer = provider
+            .chat(&model, messages, 0.2, &cancel, &mut |_| {})
+            .expect("chat");
+        println!("---\n{answer}");
+        let document = markdown_fragment_to_document(&answer, false);
+        (answer, document.to_string())
+    };
+    let custom = |instruction: &str| TransformAction::Custom {
+        instruction: instruction.to_owned(),
+        combine: false,
+    };
+    let expenses = "Lunedì ho speso 12 euro di pane, martedì 30 euro di benzina e **giovedì** 8 euro di caffè.";
+
+    let messages =
+        prompt::transform_messages(Language::It, TransformAction::Table, expenses).expect("table");
+    let (answer, document) = ask(&messages);
+    assert!(document.contains("\"tableHeader\""), "{document}");
+    assert!(["12", "30", "8"].iter().all(|n| answer.contains(n)));
+
+    let instruction = custom("Tabella con colonne Giorno, Voce e Importo");
+    let messages = prompt::transform_messages(Language::It, instruction, expenses).expect("custom");
+    let (_, document) = ask(&messages);
+    assert!(document.contains("\"tableHeader\""), "{document}");
+
+    let instruction = custom("Metti in grassetto tutti gli importi, senza cambiare altro");
+    let messages = prompt::transform_messages(Language::It, instruction, expenses).expect("bold");
+    let (_, document) = ask(&messages);
+    assert!(document.contains("\"bold\""), "{document}");
+
+    // Da una nota vuota.
+    let instruction = custom("Crea una tabella vuota per il menu dei 7 giorni, pranzo e cena");
+    let messages = prompt::transform_messages(Language::It, instruction, "").expect("empty");
+    let (_, document) = ask(&messages);
+    assert!(document.contains("\"tableHeader\""), "{document}");
+
+    let question = "Fammi una tabella con vantaggi e svantaggi di treno e auto";
+    let messages = prompt::chat_messages(Language::It, &[], question, &[], None).expect("chat");
+    let (_, document) = ask(&messages);
+    assert!(document.contains("\"tableHeader\""), "{document}");
+}
+
+/// Riunione sintetica lunga (circa 54.000 caratteri) elaborata a parti, con
+/// decisioni e azioni all'inizio, a metà e alla fine.
+///
+/// ```text
+/// GREATNOTE_AI_URL=http://127.0.0.1:18574/v1 GREATNOTE_AI_CHAT_MODEL=gemma \
+/// cargo test --test ai_live long_meeting -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "richiede un server AI locale: vedi la documentazione del file"]
+fn local_server_extracts_decisions_from_a_long_meeting() {
+    use greatnote_core::ai::long_text::{self, LongTextEvent, part_chars};
+
+    let url =
+        std::env::var("GREATNOTE_AI_URL").unwrap_or_else(|_| "http://localhost:11434/v1".into());
+    let model = std::env::var("GREATNOTE_AI_CHAT_MODEL").expect("GREATNOTE_AI_CHAT_MODEL");
+    let provider = OpenAiCompatible::new(
+        Endpoint::parse(&url).expect("endpoint"),
+        None,
+        Duration::from_secs(600),
+    );
+    let chatter = [
+        "Allora, riprendiamo dal punto precedente, vorrei capire come procede il lavoro sul magazzino.",
+        "Sì, direi che siamo più o meno in linea, anche se la settimana scorsa abbiamo avuto qualche rallentamento.",
+        "Il fornitore ci ha risposto, ma la documentazione era incompleta e ne abbiamo parlato a lungo.",
+        "Secondo me conviene guardare i numeri con calma, adesso non li ho sottomano.",
+        "Va bene, e per quanto riguarda il resto del gruppo, qualcuno ha domande su questa parte?",
+    ];
+    let mut text = String::new();
+    let mut index = 0;
+    while text.chars().count() < 54_000 {
+        let line = match index {
+            20 => "Allora è deciso: il nuovo magazzino apre il 15 marzo.",
+            290 => "Marta, entro venerdì devi inviare il preventivo al cliente Rossi.",
+            _ => chatter[index % chatter.len()],
+        };
+        text.push_str(&format!(
+            "**[{}:{:02}]** {line}\n\n",
+            index / 6,
+            index % 6 * 10
+        ));
+        index += 1;
+    }
+    text.push_str("**[99:00]** Ultima cosa: Paolo prenota la sala per la riunione del 20 gennaio.");
+
+    let settings = AiSettings::default();
+    let cancel = AtomicBool::new(false);
+    let request = long_text::Request {
+        provider: &provider,
+        model: &model,
+        language: Language::It,
+        cancel: &cancel,
+        part_chars: part_chars(&settings),
+    };
+    let started = std::time::Instant::now();
+    let answer = request
+        .transform(&TransformAction::ExtractActions, &text, &mut |event| {
+            if !matches!(event, LongTextEvent::Delta(_)) {
+                println!("{:?} {event:?}", started.elapsed());
+            }
+        })
+        .expect("transform");
+    println!(
+        "{} caratteri, {:?}\n{answer}",
+        text.chars().count(),
+        started.elapsed()
+    );
+    for expected in ["15 marzo", "Marta", "Paolo"] {
+        assert!(answer.contains(expected), "manca {expected}");
+    }
+    let tasks = request
+        .extract_tasks("Riunione", &text, "2026-12-11")
+        .expect("tasks");
+    println!("{tasks:#?}");
+    assert!(tasks.iter().any(|task| task.title.contains("preventivo")));
+    assert!(tasks.iter().any(|task| task.title.contains("sala")));
+}
+
 /// Prova reale con Claude Code installato e con accesso effettuato:
 /// `cargo test --test ai_live claude_code -- --ignored --nocapture`
 /// (facoltativo `GREATNOTE_CLAUDE_MODEL`, predefinito `haiku`).

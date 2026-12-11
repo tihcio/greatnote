@@ -660,6 +660,10 @@ di sistema (KWallet o GNOME Keyring) e puoi eliminarla in ogni momento.
   "fonti usate" per aprire la nota. Con un server remoto vedi prima i brani
   che verranno inviati e puoi togliere quelli che non vuoi. La conversazione
   non viene salvata.
+- **Tabelle e formattazione nella chat**: puoi chiedere la risposta nella
+  forma che preferisci, per esempio «Fammi una tabella delle spese di
+  ottobre». **Crea nota** salva la risposta in una nuova nota, con l'elenco
+  delle fonti citate; **Copia** la copia negli appunti.
 - **Attività, calendario e promemoria nella chat**: l'assistente usa anche
   i tuoi impegni. Capisce le date nella domanda («oggi», «domani», «ieri»,
   «questa settimana», «prossima settimana», «fine settimana», «questo mese»,
@@ -682,13 +686,48 @@ di sistema (KWallet o GNOME Keyring) e puoi eliminarla in ogni momento.
 **Sulla nota aperta** (pulsante **✦ AI** nella barra dell'editor o
 **Strumenti › AI sulla nota**): chiedi all'assistente su questa nota,
 correggi grammatica, riscrivi con un tono, riassumi, espandi, traduci, crea
-un elenco di punti, estrai decisioni e azioni, migliora la formattazione.
-L'azione usa il testo selezionato o, senza selezione, l'intera nota. Il
+un elenco di punti, crea una tabella, estrai decisioni e azioni, migliora la
+formattazione. L'azione usa il testo selezionato o, senza selezione, l'intera nota. Il
 risultato compare in anteprima con **Originale** (il testo di partenza),
 **Risultato** e **Confronta** (parti aggiunte e tolte, parola per parola) e
 viene applicato solo con **Sostituisci** o **Inserisci sotto**; puoi
 annullarlo con `Ctrl+Z`. **Suggerisci tag** ed **Estrai attività** propongono
 elementi che puoi correggere e scegliere prima di aggiungerli.
+
+**Formattare o creare tabelle su richiesta.** Scegli **✦ AI › Richiesta
+libera…** e scrivi cosa vuoi, per esempio:
+
+- «Metti i dati in una tabella con Nome, Data e Importo»
+- «Aggiungi a questa tabella una colonna con il totale»
+- «Metti in grassetto gli importi»
+- «Dividi in sezioni con titoli»
+
+In una nota vuota puoi chiedere un contenuto nuovo, per esempio «Crea una
+tabella per il menu della settimana». Se selezioni più celle di una tabella,
+l'AI lavora su tutta la tabella.
+
+L'AI riceve il testo con grassetto, link, elenchi e tabelle, ma non le
+immagini e i testi cifrati: se ce ne sono, **Sostituisci** inserisce il
+risultato sotto, per non cancellarli. Colori, caratteri, allineamento e
+celle unite non vengono inviati: sostituendo il testo si perdono, mentre
+**Inserisci sotto** lascia intatto l'originale.
+
+**Testi lunghi.** Una trascrizione o una nota che non sta in una sola
+richiesta viene elaborata a parti: la finestra mostra «Elaborazione della
+parte 2 di 7…».
+
+- Riassumi, crea elenco di punti, crea tabella, estrai decisioni e azioni:
+  l'AI ricava un risultato da ogni parte e poi li unisce in uno solo.
+- Correggi, riscrivi, espandi, traduci, migliora la formattazione: ogni
+  parte viene modificata e rimessa al suo posto.
+- **Richiesta libera…** chiede quale dei due risultati vuoi.
+
+Serve più tempo: con un modello locale piccolo e una scheda video, circa un
+minuto per un'ora di riunione. Puoi interrompere in ogni momento con
+**Interrompi**. La dimensione delle parti segue **Testo massimo delle note
+per richiesta** nelle impostazioni AI: aumentarla riduce il numero di parti,
+ma richiede più memoria. Con i modelli piccoli controlla il risultato, in
+particolare le date: un modello più grande unisce meglio le parti.
 
 **Cronologia**: la terza scheda dell'Assistente elenca le richieste fatte
 all'AI (chat, modifiche, tag, attività, ricerche), con risposta, modello,

@@ -42,6 +42,8 @@ export interface AiStatus {
   host: string;
   index: AiIndexStatus;
   indexing: boolean;
+  /** Testo per richiesta: uno più lungo viene elaborato a parti. */
+  part_chars: number;
 }
 
 export interface ConnectionTest {
@@ -146,7 +148,20 @@ export type TransformAction =
   | { kind: "translate"; language: TargetLanguage }
   | { kind: "bullet-points" }
   | { kind: "extract-actions" }
-  | { kind: "clean-up" };
+  | { kind: "clean-up" }
+  | { kind: "table" }
+  | {
+      kind: "custom";
+      instruction: string;
+      /** Testo lungo: un solo risultato invece di modificare ogni parte. */
+      combine: boolean;
+    };
+
+/** Avanzamento di una modifica AI. */
+export type TransformEvent =
+  | { kind: "delta"; text: string }
+  | { kind: "progress"; merging: boolean; current: number; total: number }
+  | { kind: "reset" };
 
 export type HistoryKind = "chat" | "transform" | "tags" | "tasks" | "search";
 
@@ -388,9 +403,12 @@ export const aiApi = {
     noteId: string | null,
     action: TransformAction,
     text: string,
-    onDelta: (text: string) => void,
-  ) =>
-    invoke<AiTextResult>("ai_transform", { requestId, noteId, action, text, onDelta: streamChannel(onDelta) }),
+    onEvent: (event: TransformEvent) => void,
+  ) => {
+    const channel = new Channel<TransformEvent>();
+    channel.onmessage = onEvent;
+    return invoke<AiTextResult>("ai_transform", { requestId, noteId, action, text, onEvent: channel });
+  },
   /** Spiega le differenze tra una revisione e la nota attuale (i testi
    *  vengono letti dal backend). */
   compareRevision: (requestId: string, revisionId: string, onDelta: (text: string) => void) =>
@@ -399,7 +417,10 @@ export const aiApi = {
     invoke<{ tags: string[]; provenance: Provenance }>("ai_suggest_tags", { requestId, noteId }),
   extractTasks: (requestId: string, noteId: string) =>
     invoke<{ tasks: SuggestedTask[]; provenance: Provenance }>("ai_extract_tasks", { requestId, noteId }),
-  markdownToDocument: (markdown: string) => invoke<unknown>("ai_markdown_to_document", { markdown }),
+  markdownToDocument: (markdown: string, keepLineBreaks = false) =>
+    invoke<unknown>("ai_markdown_to_document", { markdown, keepLineBreaks }),
+  /** Markdown da inviare all'AI, senza testi cifrati né immagini. */
+  documentToMarkdown: (document: unknown) => invoke<string>("ai_document_to_markdown", { document }),
   startIndexing: () => invoke<void>("start_ai_indexing"),
   cancelIndexing: () => invoke<void>("cancel_ai_indexing"),
   clearIndex: () => invoke<AiStatus>("clear_ai_index"),

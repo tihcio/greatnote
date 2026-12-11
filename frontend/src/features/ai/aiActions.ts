@@ -9,6 +9,8 @@ export interface AiNoteHandlers {
   /** C'è una nota modificabile aperta nell'editor. */
   hasNote: boolean;
   transform: (action: TransformAction, label: string) => void;
+  /** Chiede all'utente cosa fare del testo, poi avvia la modifica. */
+  customRequest: () => void;
   askAboutNote: () => void;
   suggestTags: () => void;
   extractTasks: () => void;
@@ -53,6 +55,7 @@ export function aiNoteItems(handlers: AiNoteHandlers): MenuEntry[] {
   });
   return [
     { id: "ai-ask-note", label: t.aiAskAboutNote, enabled, run: handlers.askAboutNote },
+    { id: "ai-custom", label: t.aiCustomRequest, enabled, run: handlers.customRequest },
     separator,
     transform("proofread", { kind: "proofread" }, t.aiProofread),
     {
@@ -81,6 +84,7 @@ export function aiNoteItems(handlers: AiNoteHandlers): MenuEntry[] {
       ),
     },
     transform("bullets", { kind: "bullet-points" }, t.aiBulletPoints),
+    transform("table", { kind: "table" }, t.aiMakeTable),
     transform("actions", { kind: "extract-actions" }, t.aiExtractActions),
     transform("clean-up", { kind: "clean-up" }, t.aiCleanUp),
     separator,

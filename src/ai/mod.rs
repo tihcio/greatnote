@@ -15,6 +15,7 @@ pub mod chunking;
 pub mod claude_code;
 pub mod history;
 pub mod index;
+pub mod long_text;
 pub mod planner_context;
 pub mod prompt;
 pub mod provider;
@@ -59,6 +60,8 @@ pub enum AiError {
     Cancelled,
     #[error("{}", crate::tr!("Testo troppo lungo per l'AI: massimo {0} caratteri", "Text too long for AI: maximum {0} characters", .0))]
     InputTooLarge(usize),
+    #[error("{}", crate::tr!("Risposta interrotta: il modello ha raggiunto la lunghezza massima", "Answer cut off: the model reached its maximum length"))]
+    TruncatedAnswer,
     #[error("{}", crate::tr!("Questa nota è esclusa dalle funzioni AI (taccuino escluso nelle impostazioni)", "This note is excluded from AI features (its notebook is excluded in the settings)"))]
     ExcludedNote,
     #[error("{}", crate::tr!("Portachiavi di sistema non disponibile: {0}", "System keyring not available: {0}", .0))]

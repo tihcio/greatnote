@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../i18n";
 import Icon from "../../components/Icon";
 import AiHistoryPanel from "./AiHistoryPanel";
+import MarkdownView from "./MarkdownView";
 import { errorMessage } from "../../lib/format";
 import { aiApi, aiReady, historyTarget, newRequestId } from "./aiApi";
 import type {
@@ -45,6 +47,8 @@ interface AssistantViewProps {
   onOpenNote: (noteId: string) => void;
   /** Apre la nota, l'attività o l'evento di una fonte. */
   onOpenSource: (target: SourceTarget) => void;
+  /** Crea una nota con la risposta (Markdown). */
+  onCreateNote: (question: string, answer: string, sources: ContextSource[]) => Promise<void>;
   onOpenSettings: () => void;
   onStartIndexing: () => void;
   onCancelIndexing: () => void;
@@ -74,41 +78,37 @@ function openSourceTitle(source: { kind?: string; title: string }): string {
   return t.aiOpenSource(title);
 }
 
-/** Testo della risposta con le citazioni `[n]` trasformate in collegamenti
+/** Risposta formattata (elenchi, tabelle…) con le citazioni `[n]` trasformate in collegamenti
  *  alle fonti (solo i numeri di fonti realmente inviate). */
 function AnswerText({
   text,
+  streaming,
   sources,
   onOpenSource,
 }: {
   text: string;
+  streaming: boolean;
   sources: ContextSource[];
   onOpenSource: (target: SourceTarget) => void;
 }) {
-  const paragraphs = text.split(/\n{2,}/);
-  return (
-    <>
-      {paragraphs.map((paragraph, index) => {
-        const parts: ReactNode[] = paragraph.split(/(\[\d{1,2}\])/g).map((part, position) => {
-          const match = /^\[(\d{1,2})\]$/.exec(part);
-          const source = match ? sources.find((item) => item.number === Number(match[1])) : undefined;
-          if (!source) return part;
-          return (
-            <button
-              className="ai-citation"
-              key={position}
-              onClick={() => onOpenSource(source.open)}
-              title={openSourceTitle(source)}
-              type="button"
-            >
-              {part}
-            </button>
-          );
-        });
-        return <p key={index}>{parts}</p>;
-      })}
-    </>
-  );
+  const withCitations = (value: string): ReactNode =>
+    value.split(/(\[\d{1,2}\])/g).map((part, position) => {
+      const match = /^\[(\d{1,2})\]$/.exec(part);
+      const source = match ? sources.find((item) => item.number === Number(match[1])) : undefined;
+      if (!source) return part;
+      return (
+        <button
+          className="ai-citation"
+          key={position}
+          onClick={() => onOpenSource(source.open)}
+          title={openSourceTitle(source)}
+          type="button"
+        >
+          {part}
+        </button>
+      );
+    });
+  return <MarkdownView keepLineBreaks markdown={text} renderText={withCitations} streaming={streaming} />;
 }
 
 function SourceList({
@@ -152,6 +152,7 @@ export default function AssistantView({
   onClearContextNote,
   onOpenNote,
   onOpenSource,
+  onCreateNote,
   onOpenSettings,
   onStartIndexing,
   onCancelIndexing,
@@ -164,6 +165,8 @@ export default function AssistantView({
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState<PendingSend | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Esito di Copia e Crea nota, sotto la risposta a cui si riferisce. */
+  const [answerNotice, setAnswerNotice] = useState<{ turn: number; text: string; failed: boolean } | null>(null);
   /** "Non chiedermelo più" nella conferma d'invio (spuntata). */
   const [rememberConsent, setRememberConsent] = useState(true);
   const [query, setQuery] = useState("");
@@ -329,6 +332,23 @@ export default function AssistantView({
     setBusy(false);
   };
 
+  const copyAnswer = async (index: number, answer: string) => {
+    try {
+      await invoke("write_clipboard_text", { text: answer });
+      setAnswerNotice({ turn: index, text: t.aiCopied, failed: false });
+    } catch (cause) {
+      setAnswerNotice({ turn: index, text: errorMessage(cause), failed: true });
+    }
+  };
+
+  const createNote = async (index: number, turn: Turn) => {
+    try {
+      await onCreateNote(turn.question, turn.answer, turn.sources);
+    } catch (cause) {
+      setAnswerNotice({ turn: index, text: errorMessage(cause), failed: true });
+    }
+  };
+
   const search = async (event: FormEvent) => {
     event.preventDefault();
     const text = query.trim();
@@ -445,7 +465,7 @@ export default function AssistantView({
                 <div className="ai-answer" aria-busy={turn.streaming} aria-live={turn.streaming ? "polite" : undefined}>
                   {turn.warning && <p className="data-hint">{turn.warning}</p>}
                   {turn.answer ? (
-                    <AnswerText onOpenSource={onOpenSource} sources={turn.sources} text={turn.answer} />
+                    <AnswerText onOpenSource={onOpenSource} sources={turn.sources} streaming={turn.streaming} text={turn.answer} />
                   ) : (
                     turn.streaming && <p className="data-hint">{t.aiThinking}</p>
                   )}
@@ -455,6 +475,24 @@ export default function AssistantView({
                     </p>
                   )}
                   <SourceList onOpenSource={onOpenSource} sources={turn.sources} />
+                  {turn.answer && !turn.streaming && !turn.error && (
+                    <div className="ai-inline-actions">
+                      <button className="data-action" onClick={() => void createNote(index, turn)} type="button">
+                        {t.aiCreateNote}
+                      </button>
+                      <button className="data-action" onClick={() => void copyAnswer(index, turn.answer)} type="button">
+                        {t.aiCopy}
+                      </button>
+                      {answerNotice?.turn === index && (
+                        <span
+                          className={answerNotice.failed ? "dialog-error" : "data-hint"}
+                          role={answerNotice.failed ? "alert" : "status"}
+                        >
+                          {answerNotice.text}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {turn.provenance && (
                     <p className="ai-provenance">
                       {t.aiProvenance(turn.provenance.model, turn.provenance.host, turn.provenance.local)}
@@ -554,6 +592,7 @@ export default function AssistantView({
                 className="text-button"
                 onClick={() => {
                   setTurns([]);
+                  setAnswerNotice(null);
                   setConversationId(newRequestId());
                 }}
                 type="button"
