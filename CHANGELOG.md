@@ -4,6 +4,45 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.28 — 2026-12-14
+
+### Aggiunto
+
+- **Novità della versione**: dopo un aggiornamento si apre un riepilogo di
+  ciò che è cambiato nelle versioni installate. Si può rileggere in ogni
+  momento da **Aiuto › Novità della versione**, che mostra anche le
+  versioni precedenti (ADR 0042).
+
+### Modificato
+
+- Android: nuova Home con il riepilogo di oggi (attività, in ritardo,
+  promemoria) e il riquadro **Cattura**, per scrivere subito una nota o
+  creare un'attività, una registrazione, un evento o una nota da una pagina
+  web. In basso una barra con Home, Note, **Crea**, Attività e Assistente;
+  si nasconde mentre si scrive. I pulsanti di Cattura hanno illustrazioni
+  proprie, nei temi chiaro e scuro.
+- Android: animazioni in stile Material 3. Le schermate si dissolvono
+  l'una nell'altra, la nota entra di lato, menu e pannelli salgono dal
+  basso, i dialog brevi si aprono con un effetto molla e i pulsanti
+  reagiscono alla pressione. Con «Rimuovi animazioni» attivo nel telefono
+  sono disattivate.
+- Android: promemoria più comodi da gestire con le dita. Ogni promemoria è
+  una scheda con pulsanti grandi (Fatto, Apri, elimina) e una fila
+  «Rinvia» (+10 min, +1 ora, Domani); nella nota, nell'attività e
+  nell'evento ci sono gli orari rapidi «Tra un'ora», «Stasera», «Domani
+  mattina» e «Lunedì».
+- Android: l'interfaccia usa il carattere Manrope a peso medio, più
+  marcato e leggibile, e i testi secondari sono più grandi.
+
+### Corretto
+
+- Il menu di una nota (tasto destro, o pressione prolungata sul telefono)
+  mostra solo azioni su quella nota, senza «Nuova nota».
+- Android: la pressione prolungata su una nota apre il menu senza aprire la
+  nota a tutto schermo; le conferme (es. «Sposta nel cestino») e le
+  richieste brevi compaiono in un riquadro sopra la pagina invece di
+  occupare tutto lo schermo.
+
 ## 0.2.27 — 2026-12-11
 
 ### Aggiunto

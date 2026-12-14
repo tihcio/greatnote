@@ -72,6 +72,10 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
+            // Build di prova accanto all'app firmata: vedi `androidComponents`.
+            if (System.getenv("GREATNOTE_ANDROID_DEV") == "1") {
+                versionNameSuffix = "-dev"
+            }
             // I simboli della libreria nativa restano solo nelle build di
             // debug: vedi `androidComponents` più sotto.
         }
@@ -115,6 +119,13 @@ rust {
 // ripulita (33 MB invece di 22). Qui vale solo per le varianti di debug.
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
+        // Con GREATNOTE_ANDROID_DEV=1 la build di prova ha un ID proprio e si
+        // installa accanto all'app firmata, con dati separati: provarla non
+        // richiede di disinstallare (e perdere) quella in uso. È impostato
+        // qui perché la CLI di Tauri toglie `applicationIdSuffix`.
+        if (System.getenv("GREATNOTE_ANDROID_DEV") == "1") {
+            variant.applicationId.set("dev.greatnote.notes.dev")
+        }
         variant.packaging.jniLibs.keepDebugSymbols.addAll(
             listOf("*/arm64-v8a/*.so", "*/armeabi-v7a/*.so", "*/x86/*.so", "*/x86_64/*.so")
         )

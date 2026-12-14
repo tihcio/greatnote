@@ -7,6 +7,7 @@
 use greatnote_core::{
     domain::note::Note,
     library::{FileEntry, NoteInfo, NoteRevision, NoteRevisionDetail, SidebarCounts, Template},
+    release_notes::{self, Release, WhatsNew},
     storage::{CURRENT_SCHEMA_VERSION, Database},
     transfer::ExportFormat,
 };
@@ -338,6 +339,28 @@ pub fn app_info(database: State<'_, Database>) -> CommandResult<AppInfo> {
         data_directory: directory.display().to_string(),
         database_bytes,
     })
+}
+
+/// Novità delle versioni installate dopo l'ultima vista dall'utente.
+#[tauri::command]
+pub fn whats_new(database: State<'_, Database>) -> CommandResult<WhatsNew> {
+    database
+        .whats_new(env!("CARGO_PKG_VERSION"))
+        .map_err(to_message)
+}
+
+/// Le novità della versione attuale sono state viste.
+#[tauri::command]
+pub fn mark_whats_new_seen(database: State<'_, Database>) -> CommandResult<()> {
+    database
+        .mark_whats_new_seen(env!("CARGO_PKG_VERSION"))
+        .map_err(to_message)
+}
+
+/// Tutte le versioni del changelog incluso nell'app (menu Aiuto).
+#[tauri::command]
+pub fn list_releases() -> Vec<Release> {
+    release_notes::releases()
 }
 
 /// Apre (o porta in primo piano) una finestra dedicata a una nota.

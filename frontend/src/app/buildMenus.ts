@@ -93,6 +93,7 @@ export interface MenuContext {
   checkIntegrity: () => void;
   showShortcuts: () => void;
   showAbout: () => void;
+  showWhatsNew: () => void;
 }
 
 function item(
@@ -427,6 +428,8 @@ export function buildMenus(context: MenuContext): Menu[] {
       label: t.menuHelp,
       items: [
         item("shortcuts", t.keyboardShortcuts, context.showShortcuts, { accelerator: "Ctrl+/" }),
+        item("whats-new", t.whatsNewTitle, context.showWhatsNew),
+        separator,
         item("about", t.aboutTitle, context.showAbout),
       ],
     },

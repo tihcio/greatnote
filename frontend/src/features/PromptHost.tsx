@@ -32,7 +32,7 @@ export default function PromptHost() {
   };
 
   return (
-    <PlannerDialog mark="✎" onClose={() => request.resolve(null)} title={request.title}>
+    <PlannerDialog compact mark="✎" onClose={() => request.resolve(null)} title={request.title}>
       <form
         className="organization-dialog-form"
         onSubmit={(event) => {

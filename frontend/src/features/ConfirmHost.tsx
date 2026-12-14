@@ -25,7 +25,7 @@ export default function ConfirmHost() {
 
   return (
     <div
-      className="dialog-backdrop confirm-backdrop"
+      className="dialog-backdrop confirm-backdrop compact-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) dismiss();
       }}

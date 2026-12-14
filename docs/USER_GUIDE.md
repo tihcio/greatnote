@@ -23,7 +23,8 @@ Finestra, Strumenti, Aiuto) e, sotto, una **barra delle schede** con
 ← e → per tornare alle posizioni precedenti. Ogni voce di menu esegue
 un'azione; quelle non disponibili in quel momento (es. "Esporta nota" senza
 una nota aperta) sono disattivate. **Aiuto › Scorciatoie da tastiera**
-(`Ctrl+/`) elenca tutte le combinazioni.
+(`Ctrl+/`) elenca tutte le combinazioni; **Aiuto › Novità della versione**
+mostra cosa è cambiato in ogni versione.
 
 - **File:** nuova nota (`Ctrl+N`), nuovo taccuino (`Alt+Shift+N`), spazio
   (`Alt+Shift+S`), evento (`Ctrl+E`), attività (`Alt+T`), tag
@@ -330,6 +331,26 @@ bordo, poi frecce sinistra/destra (con Maiusc a passi più grandi).
   esiste per il passaggio all'ora legale (es. 02:30 dell'ultima domenica di
   marzo in Italia) viene spostato alle 03:30; un orario ripetuto al ritorno
   all'ora solare usa la prima occorrenza.
+
+## Greatnote sul telefono (Android)
+
+La **Home** mostra in alto il riepilogo di oggi: attività in scadenza, in
+ritardo e promemoria da gestire (toccali per aprire la vista). Sotto c'è il
+riquadro **Cattura**: tocca «Scrivi un'idea…» per iniziare subito una nota,
+oppure i pulsanti per una nuova attività, una registrazione, un evento o una
+nota da una pagina web.
+
+In basso c'è la barra di navigazione: **Home**, **Note**, **Crea**,
+**Attività** e **Assistente**. **Crea** apre l'elenco di tutto ciò che puoi
+creare, compresi i modelli e i taccuini. La navigazione completa (taccuini,
+tag, calendario, promemoria, cestino, impostazioni) è nel menu ☰ in alto,
+la ricerca nella lente. La barra si nasconde mentre scrivi una nota.
+
+Nella vista **Promemoria** ogni promemoria ha pulsanti grandi: **Fatto**,
+**Apri** e il cestino, e sotto **Rinvia** di 10 minuti, un'ora o a domani.
+Aggiungendo un promemoria a una nota, un'attività o un evento puoi toccare
+un orario rapido (**Tra un'ora**, **Stasera**, **Domani mattina**,
+**Lunedì** alle 9) invece di scegliere data e ora.
 
 ## Condividere verso Greatnote (Android)
 
@@ -1154,6 +1175,12 @@ Greatnote installato con l'installer Windows o con i pacchetti Linux
 - un aggiornamento già scaricato resta pronto anche se chiudi l'app prima
   di installarlo o se l'installazione non va a buon fine: non viene
   scaricato di nuovo.
+
+Al primo avvio dopo un aggiornamento si apre **Novità della versione**, con
+le modifiche delle versioni installate da quella che usavi; dopo la
+chiusura non ricompare. Lo puoi riaprire da **Aiuto › Novità della
+versione**, dove trovi anche le versioni precedenti. Il testo è incluso
+nell'app: non serve la connessione.
 
 Su Windows l'aggiornamento usa lo stesso tipo di installer con cui hai
 installato Greatnote (`.exe` o `.msi`). L'installer `.msi` installa per

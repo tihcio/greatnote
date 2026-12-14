@@ -95,6 +95,54 @@ try {
   await page.click(".settings-mobile-back");
   await clickText(".settings-mobile-row", "Registrazioni");
   await shot("impostazioni-registrazioni");
+  // Promemoria: vista con un promemoria da gestire e uno programmato, poi
+  // gli stessi nella nota.
+  await page.evaluate(() => sessionStorage.setItem("harness.reminders", "1"));
+  await page.reload({ waitUntil: "load" });
+  await pause(1200);
+  await openDrawer();
+  await clickText(".navigation-item", "Promemoria");
+  await shot("promemoria-da-gestire");
+  await clickText(".mobile-tab", "Note");
+  await pause(300);
+  await page.click(".note-list-item");
+  await pause(600);
+  await page.evaluate(() => document.querySelector(".entity-reminders")?.scrollIntoView({ block: "center" }));
+  await shot("promemoria-nota");
+  await page.evaluate(() => {
+    sessionStorage.removeItem("harness.reminders");
+    // Altrimenti l'app riapre l'ultima nota.
+    localStorage.removeItem("greatnote.mobile.openNote");
+  });
+  await page.reload({ waitUntil: "load" });
+  await pause(1000);
+  // Pressione prolungata su una nota: menu della nota, senza aprirla.
+  await clickText(".mobile-tab", "Note");
+  await pause(400);
+  await page.$eval(".note-list-item", (element) => {
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 40, clientY: rect.top + 40 }),
+    );
+  });
+  await pause(700);
+  await shot("menu-nota");
+  await clickText(".menu-item", "Sposta nel cestino");
+  await shot("conferma-cestino");
+  await clickText(".confirm-dialog button", "Annulla");
+  await pause(300);
+  await clickText(".mobile-tab", "Home");
+  await page.click(".mobile-create-button");
+  await shot("crea");
+  await page.keyboard.press("Escape");
+  await pause(300);
+  await clickText(".mobile-tab", "Assistente");
+  await shot("assistente");
+  await clickText(".mobile-tab", "Home");
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await shot("home-scuro");
 } finally {
   await browser.close();
   await server.close();

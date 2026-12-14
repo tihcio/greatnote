@@ -8,6 +8,7 @@ import { errorMessage, formatDateTime } from "../lib/format";
 import { askConfirmation } from "../lib/confirm";
 import { openContextMenu } from "../lib/contextMenu";
 import { separator } from "../app/menu";
+import Icon from "../components/Icon";
 import type { Reminder, ReminderEntity, SnoozePreset } from "../types";
 
 export const entityLabels: Record<ReminderEntity, () => string> = {
@@ -66,6 +67,51 @@ export function ReminderActions({ reminder, onOpen, onChanged, onError }: Remind
         ? invoke("set_task_completed", { id: reminder.entity_id, completed: true })
         : invoke("dismiss_reminder", { id: reminder.id }),
     );
+
+  if (isMobile) {
+    // Su telefono: pulsanti grandi in due file, pensati per il pollice.
+    return (
+      <div className="reminder-actions-mobile">
+        <div className="reminder-primary-actions">
+          {reminder.status === "fired" && (
+            <button className="reminder-done-button" disabled={busy} onClick={() => void done()} type="button">
+              <Icon name="check" size={20} />
+              {t.reminderDone}
+            </button>
+          )}
+          <button className="reminder-open-button" disabled={busy} onClick={() => onOpen(reminder)} type="button">
+            {t.openItem}
+            <Icon name="chevron-right" size={18} />
+          </button>
+          <button
+            aria-label={`${t.deleteReminder}: ${reminder.entity_title}`}
+            className="reminder-icon-button"
+            disabled={busy}
+            onClick={() => void act(() => invoke("delete_reminder", { id: reminder.id }))}
+            title={t.deleteReminder}
+            type="button"
+          >
+            <Icon name="trash" size={20} />
+          </button>
+        </div>
+        <div aria-label={t.snoozeLabel} className="reminder-snooze" role="group">
+          <span className="reminder-snooze-label">
+            <Icon name="clock" size={16} />
+            {t.snoozeLabel}
+          </span>
+          <button disabled={busy} onClick={() => void snooze("ten-minutes")} type="button">
+            {t.snoozeTenMinutes}
+          </button>
+          <button disabled={busy} onClick={() => void snooze("one-hour")} type="button">
+            {t.snoozeOneHour}
+          </button>
+          <button disabled={busy} onClick={() => void snooze("tomorrow")} type="button">
+            {t.snoozeTomorrow}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="reminder-actions">
@@ -134,18 +180,23 @@ function HistoryItem({ reminder, onOpen, onDelete }: HistoryItemProps) {
           {t.handledOn(formatDateTime(reminder.updated_at))}
         </span>
       </div>
-      <div className="reminder-actions">
-        <button className="text-button" onClick={() => onOpen(reminder)} type="button">
+      <div className={isMobile ? "reminder-primary-actions" : "reminder-actions"}>
+        <button
+          className={isMobile ? "reminder-open-button" : "text-button"}
+          onClick={() => onOpen(reminder)}
+          type="button"
+        >
           {t.openItem}
+          {isMobile && <Icon name="chevron-right" size={18} />}
         </button>
         <button
           aria-label={`${t.deleteReminder}: ${reminder.entity_title}`}
-          className="text-button destructive-text"
+          className={isMobile ? "reminder-icon-button" : "text-button destructive-text"}
           onClick={() => onDelete(reminder)}
           title={t.deleteReminder}
           type="button"
         >
-          ×
+          {isMobile ? <Icon name="trash" size={20} /> : "×"}
         </button>
       </div>
     </li>

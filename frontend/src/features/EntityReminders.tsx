@@ -4,7 +4,8 @@ import { isMobile } from "../app/platform";
 import { t } from "../i18n";
 import BackgroundNotice from "./BackgroundNotice";
 import { ensureNotificationPermission } from "../lib/notificationPermission";
-import { suggestedReminder } from "../lib/dates";
+import { suggestedReminder, toLocalInput } from "../lib/dates";
+import Icon from "../components/Icon";
 import { errorMessage, formatDateTime } from "../lib/format";
 import type { Recurrence, RecurrenceFrequency, Reminder, ReminderEntity } from "../types";
 import DateTimeField from "./DateTimeField";
@@ -16,6 +17,25 @@ interface EntityRemindersProps {
   onChanged?: () => void;
   /** Cambia per forzare il ricaricamento (es. promemoria scattato). */
   refreshKey?: number;
+}
+
+/** Scelte rapide per il telefono: orari tipici, senza aprire il selettore. */
+function reminderPresets(now = new Date()): { id: string; label: string; value: string }[] {
+  const at = (days: number, hours: number) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() + days);
+    date.setHours(hours, 0, 0, 0);
+    return toLocalInput(date);
+  };
+  const inHour = new Date(now.getTime() + 60 * 60 * 1000);
+  inHour.setMinutes(Math.ceil(inHour.getMinutes() / 5) * 5, 0, 0);
+  const daysToMonday = ((8 - now.getDay()) % 7) || 7;
+  return [
+    { id: "hour", label: t.reminderPresetHour, value: toLocalInput(inHour) },
+    ...(now.getHours() < 17 ? [{ id: "evening", label: t.reminderPresetEvening, value: at(0, 18) }] : []),
+    { id: "tomorrow", label: t.reminderPresetTomorrow, value: at(1, 9) },
+    { id: "monday", label: t.reminderPresetMonday, value: at(daysToMonday, 9) },
+  ];
 }
 
 /** Elenco e aggiunta dei promemoria di una nota, attività o evento. */
@@ -109,12 +129,12 @@ export default function EntityReminders({
               </span>
               <button
                 aria-label={`${t.deleteReminder}: ${formatDateTime(reminder.remind_at)}`}
-                className="text-button destructive-text"
+                className={isMobile ? "reminder-icon-button" : "text-button destructive-text"}
                 onClick={() => void remove(reminder)}
                 title={t.deleteReminder}
                 type="button"
               >
-                ×
+                {isMobile ? <Icon name="trash" size={20} /> : "×"}
               </button>
             </li>
           ))}
@@ -122,6 +142,20 @@ export default function EntityReminders({
       )}
       {/* Non è un <form>: questo componente sta anche dentro i dialog di
           attività ed eventi, e un form annidato invierebbe anche quello esterno. */}
+      {isMobile && (
+        <div aria-label={t.reminderPresetsLabel} className="reminder-presets" role="group">
+          {reminderPresets().map((preset) => (
+            <button
+              aria-pressed={localTime === preset.value}
+              key={preset.id}
+              onClick={() => setLocalTime(preset.value)}
+              type="button"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="inline-form reminder-add">
         <DateTimeField
           label={t.reminderTimeLabel}

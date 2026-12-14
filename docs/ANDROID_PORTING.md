@@ -221,6 +221,19 @@ Fatto e provato sull'emulatore:
   per finestre strette (barra laterale a icone) sono escluse su mobile.
 - Una colonna alla volta: barra superiore, navigazione a scomparsa, elenco,
   nota. Dialog a tutto schermo.
+- Barra di navigazione in basso (`features/MobileTabBar.tsx`), agganciata
+  al bordo: Home, Note, Crea (pannello con tutte le creazioni), Attività,
+  Assistente. Non compare con la nota aperta né con la tastiera aperta. La
+  navigazione completa resta nel menu ☰. La Home mobile (`HomeView`) ha il
+  riepilogo di oggi e il riquadro «Cattura»; il disegno è volutamente
+  diverso da quello di altre app di note (identità propria, CLAUDE.md §0).
+- Movimento («Movimento» in fondo a `mobile.css`): curve ispirate a
+  Material 3 Expressive (molle spaziali, effetti senza rimbalzo), solo
+  CSS. Fade through tra le sezioni, asse condiviso per aprire la nota,
+  pannelli dal basso, dialog brevi a molla, pressione con riduzione e
+  angoli arrotondati. `prefers-reduced-motion` le disattiva. Non c'è
+  ancora il «predictive back» (anteprima del gesto Indietro), che
+  richiederebbe di seguire il gesto dal lato nativo.
 - Aree sicure con `env(safe-area-inset-*)`; la tastiera riduce l'area
   visibile grazie al margine applicato in `MainActivity.kt`.
 - Tasto Indietro (`onBackButtonPress`): chiude dialog e menu, poi la
@@ -640,6 +653,14 @@ npx tauri android build --debug --target aarch64 --apk
 # Installazione e avvio
 adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 adb shell monkey -p dev.greatnote.notes -c android.intent.category.LAUNCHER 1
+
+# Build di prova accanto all'app firmata (ID dev.greatnote.notes.dev, dati
+# separati): non serve disinstallare, e quindi perdere, l'app in uso. Una
+# build di debug normale ha un'altra firma e non si installa sopra quella
+# di rilascio.
+GREATNOTE_ANDROID_DEV=1 npx tauri android build --debug --target aarch64 --apk
+adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+adb shell monkey -p dev.greatnote.notes.dev -c android.intent.category.LAUNCHER 1
 
 # Log dell'app: quelli di Rust hanno l'etichetta RustStdoutStderr,
 # quelli della webview Tauri/Console

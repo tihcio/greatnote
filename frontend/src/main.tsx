@@ -5,6 +5,7 @@ import NoteWindow from "./features/NoteWindow";
 import { language } from "./i18n";
 // Manrope (SIL OFL 1.1) incluso nell'app, solo caratteri latini: nessuna
 // richiesta di rete e nessuna origine esterna nella CSP.
+import "@fontsource/manrope/latin-500.css";
 import "@fontsource/manrope/latin-600.css";
 import "@fontsource/manrope/latin-700.css";
 import "./styles.css";

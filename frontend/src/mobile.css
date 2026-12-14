@@ -8,6 +8,14 @@
  */
 
 :root[data-platform="mobile"] {
+  /* Movimento (vedi «Movimento» in fondo al file): curve ispirate a
+     Material 3 Expressive. Le «molle» spaziali superano di poco l'arrivo e
+     tornano indietro; gli effetti (colore, opacità) non rimbalzano. */
+  --motion-spring-fast: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+  --motion-spring: cubic-bezier(0.38, 1.21, 0.22, 1);
+  --motion-effects: cubic-bezier(0.34, 0.8, 0.34, 1);
+  --motion-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --motion-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -17,6 +25,28 @@
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+/* Carattere: su telefono tutta l'interfaccia usa Manrope (incluso
+   nell'app) a peso medio, più leggibile del Roboto sottile. Il codice resta
+   monospaziato; i caratteri scelti nel testo delle note sono stili in linea
+   e hanno la precedenza. */
+:root[data-platform="mobile"] {
+  font-family: "Manrope", "Roboto", "Noto Sans", sans-serif;
+  font-weight: 500;
+}
+
+:root[data-platform="mobile"] :is(body, button, input, select, textarea, .tiptap, h1, h2, h3, p, label, span, li, a, strong, small) {
+  font-family: "Manrope", "Roboto", "Noto Sans", sans-serif;
+}
+
+:root[data-platform="mobile"] :is(code, pre, kbd, samp, pre *, code *) {
+  font-family: "SFMono-Regular", "Roboto Mono", monospace;
+}
+
+/* Testi secondari: mai sotto i 13px. */
+:root[data-platform="mobile"] :is(.workspace-subtitle, .data-hint, .detail-empty, .workspace-empty, .note-list-item small, .home-note small, .eyebrow) {
+  font-size: 13.5px;
 }
 
 :root[data-platform="mobile"] body {
@@ -106,12 +136,16 @@
   padding: 18px 14px calc(var(--safe-bottom) + 14px) calc(var(--safe-left) + 14px);
   box-shadow: 0 0 40px rgb(14 20 13 / 22%);
   transform: translateX(-105%);
-  transition: transform 0.2s ease;
+  /* Esce più in fretta di quanto entri, come i pannelli di Android. */
+  transition:
+    transform 0.2s var(--motion-emphasized-accelerate),
+    visibility 0s linear 0.2s;
   visibility: hidden;
 }
 
 :root[data-platform="mobile"] .mobile-drawer-open .sidebar {
   transform: none;
+  transition: transform 0.4s var(--motion-emphasized-decelerate);
   visibility: visible;
 }
 
@@ -363,6 +397,356 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Home: saluto, riepilogo di oggi e riquadro «Cattura». */
+
+/* Su mobile la Home usa tutta la larghezza: stesso margine per intestazione
+   e sezioni, e le sezioni (Recenti, Scorciatoie, Attività…) senza cornice,
+   separate da una linea. */
+:root[data-platform="mobile"] .home-panel {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+:root[data-platform="mobile"] .home-panel .workspace-header,
+:root[data-platform="mobile"] .home-panel .home-grid {
+  padding-right: 16px;
+  padding-left: 16px;
+}
+
+:root[data-platform="mobile"] .home-grid {
+  gap: 0;
+  padding-top: 8px;
+}
+
+:root[data-platform="mobile"] .home-card {
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-platform="mobile"] .home-note-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:root[data-platform="mobile"] .home-note {
+  min-height: 96px;
+  background: var(--card);
+}
+
+:root[data-platform="mobile"] .home-header {
+  display: block;
+  padding-top: 16px;
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+:root[data-platform="mobile"] .home-header h1 {
+  font-size: 26px;
+}
+
+.home-mobile-actions {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.home-today {
+  display: grid;
+  overflow: hidden;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.home-today-item {
+  display: grid;
+  min-height: 64px;
+  align-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.home-today-item + .home-today-item {
+  border-left: 1px solid var(--line);
+}
+
+.home-today-item strong {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.home-today-item span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-today-item.alert strong {
+  color: var(--error);
+}
+
+.home-today-item:active,
+.home-capture-field:active,
+.home-capture-action:active {
+  background: var(--hover);
+}
+
+.home-capture {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.home-capture-field {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border: 0;
+  border-bottom: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  text-align: left;
+}
+
+.home-capture-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.home-capture-text strong {
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.home-capture-field .capture-art {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 auto;
+}
+
+.home-capture-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 6px 4px;
+}
+
+.home-capture-action {
+  display: grid;
+  min-width: 0;
+  min-height: 64px;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--soft-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-capture-action > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-capture-action .capture-art {
+  width: 44px;
+  height: 44px;
+}
+
+/* Illustrazioni dei pulsanti «Cattura» (features/CaptureArt.tsx): ogni
+   azione ha il suo colore, il foglio segue il tema. */
+.capture-art {
+  --art-paper: #fff;
+  --art-line: #c9ced6;
+}
+
+.capture-art-task { --art-main: #128a55; --art-soft: #cfeedd; }
+.capture-art-record { --art-main: #d4553f; --art-soft: #fadcd5; }
+.capture-art-event { --art-main: #2f6fd1; --art-soft: #d8e5fa; }
+.capture-art-web { --art-main: #7a4fc4; --art-soft: #e6dcf7; }
+.capture-art-idea { --art-main: #e0a21b; --art-soft: #fbedc8; }
+
+.capture-art .soft { fill: var(--art-soft); }
+.capture-art .paper { fill: var(--art-paper); stroke: var(--art-line); stroke-width: 1; }
+.capture-art .main,
+.capture-art .main-fill { fill: var(--art-main); }
+.capture-art .dot { fill: var(--art-soft); }
+.capture-art .dot.light { fill: #fff; opacity: 0.85; }
+
+.capture-art .outline,
+.capture-art .line,
+.capture-art .tick,
+.capture-art .wave,
+.capture-art .stand,
+.capture-art .ring,
+.capture-art .spark {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.capture-art .outline { stroke: var(--art-main); stroke-width: 2; }
+.capture-art .line { stroke: var(--art-line); stroke-width: 2.4; }
+.capture-art .line.faint { opacity: 0.7; }
+.capture-art .line.light { stroke: var(--art-main); }
+.capture-art .tick { stroke: #fff; stroke-width: 1.8; }
+.capture-art .wave { stroke: var(--art-main); stroke-width: 2.2; opacity: 0.55; }
+.capture-art .stand { stroke: var(--art-main); stroke-width: 2.4; }
+.capture-art .ring { stroke: var(--art-main); stroke-width: 3; }
+.capture-art .spark { stroke: var(--art-main); stroke-width: 2.2; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .capture-art {
+    --art-paper: #2c2e33;
+    --art-line: #50545b;
+  }
+
+  :root:not([data-theme="light"]) .capture-art-task { --art-main: #3fbf86; --art-soft: #1d3a2c; }
+  :root:not([data-theme="light"]) .capture-art-record { --art-main: #f0806b; --art-soft: #45261f; }
+  :root:not([data-theme="light"]) .capture-art-event { --art-main: #6ea3f5; --art-soft: #1f2f4a; }
+  :root:not([data-theme="light"]) .capture-art-web { --art-main: #a98be8; --art-soft: #2f2545; }
+  :root:not([data-theme="light"]) .capture-art-idea { --art-main: #f2c14e; --art-soft: #43381a; }
+}
+
+:root[data-theme="dark"] .capture-art {
+  --art-paper: #2c2e33;
+  --art-line: #50545b;
+}
+
+:root[data-theme="dark"] .capture-art-task { --art-main: #3fbf86; --art-soft: #1d3a2c; }
+:root[data-theme="dark"] .capture-art-record { --art-main: #f0806b; --art-soft: #45261f; }
+:root[data-theme="dark"] .capture-art-event { --art-main: #6ea3f5; --art-soft: #1f2f4a; }
+:root[data-theme="dark"] .capture-art-web { --art-main: #a98be8; --art-soft: #2f2545; }
+:root[data-theme="dark"] .capture-art-idea { --art-main: #f2c14e; --art-soft: #43381a; }
+
+/* Barra di navigazione in basso, agganciata al bordo, con «Crea» al centro. */
+
+.mobile-tabbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  padding: 4px 6px calc(var(--safe-bottom) + 4px);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+:root[data-platform="mobile"][data-keyboard="open"] .mobile-tabbar {
+  display: none;
+}
+
+.mobile-tab,
+.mobile-create-button {
+  display: grid;
+  min-width: 0;
+  min-height: 56px;
+  flex: 1;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mobile-tab-label,
+.mobile-create-button > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* La voce attiva: una pillola dietro l'icona, come nella navigazione di
+   Android. */
+.mobile-tab-icon {
+  position: relative;
+  /* La pillola (z-index -1) resta dentro l'icona, sopra lo sfondo. */
+  isolation: isolate;
+  display: grid;
+  width: 56px;
+  height: 30px;
+  place-items: center;
+}
+
+.mobile-tab-icon::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 15px;
+  background: var(--accent-soft);
+  content: "";
+  opacity: 0;
+  transform: scaleX(0.4);
+}
+
+.mobile-tab-icon .icon {
+  position: relative;
+}
+
+.mobile-tab[aria-current="page"] {
+  color: var(--accent);
+}
+
+.mobile-tab[aria-current="page"] .mobile-tab-label {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.mobile-tab[aria-current="page"] .mobile-tab-icon::before {
+  opacity: 1;
+  transform: none;
+}
+
+.mobile-create-mark {
+  display: grid;
+  width: 44px;
+  height: 32px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.mobile-create-button {
+  color: var(--ink);
+}
+
+
+/* Gli avvisi in basso restano sopra la barra. */
+:root[data-platform="mobile"] .app-frame:has(.mobile-tabbar) .reminder-alerts,
+:root[data-platform="mobile"] .app-frame:has(.mobile-tabbar) .notice-toast {
+  bottom: calc(var(--safe-bottom) + 76px);
+}
+
 /* Dialog a tutto schermo */
 
 :root[data-platform="mobile"] .dialog-backdrop {
@@ -383,6 +767,24 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* Conferme e richieste brevi: un riquadro sopra la pagina, che resta
+   visibile sotto lo sfondo scuro. */
+:root[data-platform="mobile"] .dialog-backdrop.compact-backdrop {
+  padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px);
+  background: rgb(20 24 19 / 48%);
+  place-items: center;
+}
+
+:root[data-platform="mobile"] .dialog-backdrop.compact-backdrop > * {
+  width: min(420px, 100%);
+  height: auto;
+  max-height: 100%;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgb(14 20 13 / 30%);
 }
 
 :root[data-platform="mobile"] .notice-toast {
@@ -629,6 +1031,151 @@
 
 :root[data-platform="mobile"] .notification-notice .subtle-action {
   min-height: 44px;
+}
+
+/* Promemoria su telefono: una scheda per promemoria, con pulsanti grandi
+   per il pollice (Fatto, Apri, elimina) e una fila «Rinvia». */
+:root[data-platform="mobile"] .reminder-list {
+  gap: 12px;
+}
+
+:root[data-platform="mobile"] .reminder-row {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+}
+
+:root[data-platform="mobile"] .reminder-row.fired {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--card));
+}
+
+:root[data-platform="mobile"] .reminder-main {
+  display: grid;
+  gap: 4px;
+}
+
+:root[data-platform="mobile"] .reminder-main strong {
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+:root[data-platform="mobile"] .reminder-kind {
+  font-size: 12px;
+}
+
+:root[data-platform="mobile"] .reminder-time {
+  font-size: 15px;
+}
+
+.reminder-actions-mobile {
+  display: grid;
+  gap: 12px;
+}
+
+.reminder-primary-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reminder-done-button,
+.reminder-open-button,
+.reminder-icon-button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.reminder-done-button {
+  flex: 1 1 0;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.reminder-open-button {
+  flex: 1 1 0;
+}
+
+.reminder-icon-button {
+  width: 48px;
+  flex: 0 0 auto;
+  padding: 0;
+  color: var(--error);
+}
+
+.reminder-snooze {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+}
+
+.reminder-snooze-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 2px;
+  color: var(--soft-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reminder-snooze button,
+.reminder-presets button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Promemoria dentro nota, attività ed evento: orari rapidi a due colonne e
+   cestino grande. */
+.reminder-presets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 10px 0;
+}
+
+.reminder-presets button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+:root[data-platform="mobile"] .planner-mini-list li:has(.reminder-icon-button) {
+  min-height: 52px;
+  align-items: center;
+  font-size: 15px;
+}
+
+:root[data-platform="mobile"] .planner-mini-text small {
+  font-size: 13px;
+}
+
+:root[data-platform="mobile"] .reminder-add .subtle-action {
+  min-height: 48px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
 }
 
 /* Promemoria da gestire: a tutta larghezza sopra la barra dei gesti, e sotto
@@ -1186,4 +1733,207 @@
 
 :root[data-platform="mobile"] .sync-devices li strong {
   grid-column: 1 / -1;
+}
+
+
+/* ------------------------------------------------------------------------
+   Movimento
+
+   Coerente con Android: le schermate si dissolvono l'una nell'altra con un
+   leggero ingrandimento (fade through), la nota entra di lato (shared axis),
+   menu e pannelli salgono dal basso, i dialog brevi si aprono con una molla.
+   Alla pressione i controlli si rimpiccioliscono e arrotondano gli angoli,
+   e tornano con un piccolo rimbalzo. Con «Rimuovi animazioni» attivo nel
+   sistema (prefers-reduced-motion) tutto è istantaneo.
+   ------------------------------------------------------------------------ */
+
+@keyframes gn-fade-through {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes gn-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes gn-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes gn-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes gn-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes gn-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+
+/* Schermate: cambiare sezione, tornare all'elenco, aprire una nota. Le
+   animazioni ripartono ogni volta che il pannello ricompare. */
+:root[data-platform="mobile"] .workspace-panel,
+:root[data-platform="mobile"] .app-frame:not(.mobile-editor-open) .note-list-panel {
+  animation: gn-fade-through 0.3s var(--motion-emphasized-decelerate);
+}
+
+:root[data-platform="mobile"] .app-frame.mobile-editor-open .editor-panel {
+  animation: gn-slide-in 0.4s var(--motion-emphasized-decelerate);
+}
+
+/* Home: riepilogo, Cattura e sezioni entrano in sequenza. */
+:root[data-platform="mobile"] .home-mobile-actions > *,
+:root[data-platform="mobile"] .home-card {
+  animation: gn-rise 0.5s var(--motion-emphasized-decelerate) backwards;
+}
+
+:root[data-platform="mobile"] .home-mobile-actions > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+:root[data-platform="mobile"] .home-card:nth-child(1),
+:root[data-platform="mobile"] .home-card:nth-child(2) {
+  animation-delay: 80ms;
+}
+
+:root[data-platform="mobile"] .home-card:nth-child(n + 3) {
+  animation-delay: 120ms;
+}
+
+/* Menu e pannelli dal basso, sfondo scuro in dissolvenza. */
+:root[data-platform="mobile"] .menu-list,
+:root[data-platform="mobile"] .toolbar-menu-popup {
+  animation: gn-sheet-up 0.4s var(--motion-emphasized-decelerate);
+}
+
+:root[data-platform="mobile"] .menu-entry .menu-list {
+  animation: gn-fade 0.2s var(--motion-effects);
+}
+
+:root[data-platform="mobile"] .menu-scrim,
+:root[data-platform="mobile"] .context-menu-layer,
+.mobile-drawer-scrim {
+  animation: gn-fade 0.25s var(--motion-effects);
+}
+
+/* Dialog: quelli brevi si aprono con una molla, quelli a tutto schermo
+   salgono. */
+:root[data-platform="mobile"] .dialog-backdrop {
+  animation: gn-fade 0.2s var(--motion-effects);
+}
+
+:root[data-platform="mobile"] .dialog-backdrop > * {
+  animation: gn-rise 0.4s var(--motion-emphasized-decelerate);
+}
+
+:root[data-platform="mobile"] .dialog-backdrop.compact-backdrop > * {
+  animation: gn-pop 0.35s var(--motion-spring-fast);
+}
+
+/* Avvisi in basso. */
+:root[data-platform="mobile"] .notice-toast,
+:root[data-platform="mobile"] .reminder-alerts {
+  animation: gn-rise 0.4s var(--motion-spring);
+}
+
+/* Pressione: i controlli si rimpiccioliscono e gli angoli si arrotondano;
+   al rilascio tornano con la molla. */
+:root[data-platform="mobile"] :is(
+    .mobile-tab,
+    .mobile-create-mark,
+    .mobile-bar-button,
+    .home-today-item,
+    .home-capture-field,
+    .home-capture-action,
+    .home-note,
+    .note-list-item,
+    .navigation-item,
+    .menu-item,
+    .dialog-submit-button,
+    .dialog-cancel-button,
+    .subtle-action,
+    .toolbar-button
+  ) {
+  transition:
+    transform 0.35s var(--motion-spring-fast),
+    border-radius 0.35s var(--motion-spring-fast),
+    background-color 0.2s var(--motion-effects),
+    color 0.2s var(--motion-effects);
+}
+
+:root[data-platform="mobile"] :is(
+    .mobile-bar-button,
+    .home-capture-action,
+    .menu-item,
+    .navigation-item,
+    .toolbar-button,
+    .subtle-action
+  ):active {
+  transform: scale(0.94);
+  transition-duration: 0.1s;
+}
+
+:root[data-platform="mobile"] :is(.home-today-item, .home-capture-field, .home-note, .note-list-item):active {
+  transform: scale(0.98);
+  transition-duration: 0.1s;
+}
+
+:root[data-platform="mobile"] :is(.dialog-submit-button, .dialog-cancel-button):active {
+  border-radius: 20px;
+  transform: scale(0.96);
+  transition-duration: 0.1s;
+}
+
+:root[data-platform="mobile"] .mobile-tab:active .mobile-tab-icon {
+  transform: scale(0.9);
+}
+
+:root[data-platform="mobile"] .mobile-tab-icon,
+:root[data-platform="mobile"] .mobile-tab-icon::before {
+  transition:
+    transform 0.4s var(--motion-spring-fast),
+    opacity 0.2s var(--motion-effects);
+}
+
+/* «Crea»: il quadrato si arrotonda e si stringe alla pressione. */
+:root[data-platform="mobile"] .mobile-create-button:active .mobile-create-mark {
+  border-radius: 16px;
+  transform: scale(0.92);
+  transition-duration: 0.1s;
+}
+
+/* Illustrazioni di Cattura: un piccolo sobbalzo alla pressione. */
+:root[data-platform="mobile"] .capture-art {
+  transition: transform 0.4s var(--motion-spring-fast);
+}
+
+:root[data-platform="mobile"] :is(.home-capture-action, .home-capture-field):active .capture-art {
+  transform: scale(1.1) rotate(-4deg);
+  transition-duration: 0.12s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-platform="mobile"] *,
+  :root[data-platform="mobile"] *::before,
+  :root[data-platform="mobile"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

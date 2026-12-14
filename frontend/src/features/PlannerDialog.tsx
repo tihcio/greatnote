@@ -11,6 +11,9 @@ interface PlannerDialogProps {
   /** Il focus iniziale va al primo pulsante anche se c'è un campo (su mobile
    * un campo con il focus apre la tastiera). */
   focusButton?: boolean;
+  /** Dialog breve (una domanda, un campo): su mobile resta un riquadro
+   * sopra la pagina invece di occupare tutto lo schermo. */
+  compact?: boolean;
   /** Esc (e il tasto Indietro di Android) fa questo invece di chiudere. */
   onEscape?: () => void;
   onClose: () => void;
@@ -25,6 +28,7 @@ export default function PlannerDialog({
   busy,
   headless,
   focusButton,
+  compact,
   onEscape,
   onClose,
   children,
@@ -50,7 +54,7 @@ export default function PlannerDialog({
 
   return (
     <div
-      className="dialog-backdrop"
+      className={`dialog-backdrop${compact ? " compact-backdrop" : ""}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}

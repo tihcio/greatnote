@@ -14,6 +14,7 @@ pub mod meeting;
 pub mod ocr;
 pub mod pdf_text;
 pub mod planner;
+pub mod release_notes;
 pub mod search;
 pub mod secret_text;
 pub mod share;

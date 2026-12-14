@@ -33,6 +33,24 @@
       const doc = (text) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
       // Riduzione del convertitore Rust a ciò che usano i test: paragrafi,
       // titoli, grassetto e tabelle.
+      const sampleReminders = () => {
+        const base = { timezone: "Europe/Rome", recurrence: null, repeats_with_event: false, updated_at: now };
+        const past = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+        const future = new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString();
+        return [
+          { ...base, id: "rem-1", entity_type: "note", entity_id: "11111111-1111-4111-8111-111111111111",
+            note_id: "11111111-1111-4111-8111-111111111111", entity_title: "Riunione di lunedì",
+            remind_at: past, local_time: past.slice(0, 16), status: "fired", last_triggered_at: past },
+          { ...base, id: "rem-2", entity_type: "note", entity_id: "11111111-1111-4111-8111-111111111111",
+            note_id: "11111111-1111-4111-8111-111111111111", entity_title: "Riunione di lunedì",
+            remind_at: future, local_time: future.slice(0, 16), status: "pending", last_triggered_at: null },
+        ];
+      };
+      const releases = [
+        { version: "0.2.0", date: "2026-12-11", notes: "### Aggiunto\n\n- Novità **importante**" },
+        { version: "0.1.1", date: "2026-11-02", notes: "### Corretto\n\n- Un errore" },
+        { version: "0.1.0", date: "", notes: "- Prima versione" },
+      ];
       const markdownDocument = (markdown) => {
         const inline = (text) => text.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((part) =>
           part.startsWith("**") ? { type: "text", text: part.slice(2, -2), marks: [{ type: "bold" }] } : { type: "text", text: part });
@@ -221,8 +239,11 @@
         image_text_capabilities: () => ({ tesseract: null, pending_images: 1 }),
         list_note_links: () => [],
         list_note_tasks: () => [],
-        list_entity_reminders: () => [],
-        list_reminders: () => [],
+        // Con "harness.reminders" in sessionStorage: un promemoria scattato e
+        // uno programmato (schermate mobile).
+        list_entity_reminders: (args) =>
+          sessionStorage.getItem("harness.reminders") ? sampleReminders().filter((r) => r.entity_id === args.entityId) : [],
+        list_reminders: () => (sessionStorage.getItem("harness.reminders") ? sampleReminders() : []),
         list_reminder_history: () => [],
         task_counts: () => ({ today: 1, overdue: 0 }),
         list_tasks: () => [],
@@ -439,6 +460,17 @@
         },
         delete_note_revisions: () => 1,
         app_info: () => ({ version: "0.1.0", schema_version: 9, data_directory: "/tmp/dati", database_bytes: 1024 }),
+        // Novità: con "harness.whatsNew" in sessionStorage l'app risulta
+        // appena aggiornata alla 0.2.0.
+        whats_new: () => ({
+          current_version: "0.2.0",
+          releases: sessionStorage.getItem("harness.whatsNew") ? releases.slice(0, 2) : [],
+        }),
+        mark_whats_new_seen: () => {
+          window.__SMOKE_LOG__.push("whats_new_seen");
+          sessionStorage.removeItem("harness.whatsNew");
+        },
+        list_releases: () => releases,
         save_note_draft: (args) => ({ note_id: args.noteId, title: args.title, content: args.content, saved_at: now }),
         update_note: (args) => ({ ...notes.find((note) => note.id === args.id), title: args.title, content: args.content }),
         // Funzioni AI simulate: risposte fisse, nessun modello reale.

@@ -27,6 +27,8 @@ import type {
   TrashItem,
   TrashKind,
   EmptyTrashSummary,
+  Release,
+  WhatsNew,
   Workspace,
 } from "./types";
 import { language, t } from "./i18n";
@@ -65,7 +67,8 @@ import SlashMenu from "./editor/SlashMenu";
 import ContextMenu, { ContextMenuHost } from "./features/ContextMenu";
 import type { ContextMenuState } from "./features/ContextMenu";
 import FilesView from "./features/FilesView";
-import { AboutDialog, ShortcutsDialog } from "./features/HelpDialogs";
+import { AboutDialog, ShortcutsDialog, WhatsNewDialog } from "./features/HelpDialogs";
+import MobileTabBar from "./features/MobileTabBar";
 import HomeView from "./features/HomeView";
 import MenuBar from "./features/MenuBar";
 import NotebookPickerDialog from "./features/NotebookPickerDialog";
@@ -203,6 +206,8 @@ interface TabState {
 }
 
 const MAX_HISTORY = 50;
+/** Attesa prima di aprire le novità dopo un aggiornamento. */
+const WHATS_NEW_DELAY_MS = 1200;
 const newId = () => Math.random().toString(36).slice(2, 10);
 const locationKey = (location: Pick<Location, "workspace" | "view" | "noteId">) =>
   `${location.workspace}|${location.view.kind}|${"id" in location.view ? location.view.id : ""}|${location.noteId ?? ""}`;
@@ -325,6 +330,35 @@ export default function App() {
   const aiRangeRef = useRef<{ from: number; to: number }>({ from: 0, to: 0 });
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  /** Dialog delle novità: dopo un aggiornamento con le versioni nuove,
+   * dal menu Aiuto con tutto il changelog. */
+  const [whatsNew, setWhatsNew] = useState<{ releases?: Release[]; currentVersion?: string } | null>(null);
+  useEffect(() => {
+    // Dopo un aggiornamento le novità si aprono da sole, una volta, dopo che
+    // la finestra è comparsa. Alla prima installazione la versione viene
+    // solo registrata.
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<WhatsNew>("whats_new")
+        .then((news) => {
+          if (cancelled) return;
+          if (news.releases.length > 0) {
+            setWhatsNew({ releases: news.releases, currentVersion: news.current_version });
+          } else {
+            void invoke("mark_whats_new_seen").catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    }, WHATS_NEW_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const closeWhatsNew = useCallback(() => {
+    if (whatsNew?.currentVersion) void invoke("mark_whats_new_seen").catch(() => undefined);
+    setWhatsNew(null);
+  }, [whatsNew]);
   const [isNoteInfoOpen, setIsNoteInfoOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTagEditorOpen, setIsTagEditorOpen] = useState(false);
@@ -819,7 +853,9 @@ export default function App() {
   }, [loadTrashItems, selectedView.kind, workspace, noteListVersion]);
 
   const selectNote = useCallback(
-    async (note: Note, forceUntrashed = false) => {
+    /** `openEditor`: su mobile apre la nota a tutto schermo (non quando la
+     * si sceglie solo per il menu della pressione prolungata). */
+    async (note: Note, forceUntrashed = false, openEditor = true) => {
       if (activeNoteRef.current?.id === note.id) {
         return;
       }
@@ -872,7 +908,7 @@ export default function App() {
       dirtyRef.current = selectedNote !== note;
       setTitle(selectedNote.title);
       setActiveNote(selectedNote);
-      setMobileEditorOpen(true);
+      if (openEditor) setMobileEditorOpen(true);
       if (
         !activeNoteTrashedRef.current &&
         !selectedNote.archived_at
@@ -2802,6 +2838,7 @@ export default function App() {
     checkIntegrity: () => openDataDialog("integrity"),
     showShortcuts: () => setIsShortcutsOpen(true),
     showAbout: () => setIsAboutOpen(true),
+    showWhatsNew: () => setWhatsNew({}),
   };
   const menus = buildMenus(menuContext);
   const menusRef = useRef(menus);
@@ -2827,7 +2864,7 @@ export default function App() {
   const openNoteContextMenu = async (event: ReactMouseEvent | { clientX: number; clientY: number }, note: Note) => {
     if ("preventDefault" in event) event.preventDefault();
     const position = { x: event.clientX, y: event.clientY };
-    if (activeNoteRef.current?.id !== note.id) await selectNote(note);
+    if (activeNoteRef.current?.id !== note.id) await selectNote(note, false, !isMobile);
     setContextMenu({ ...position, items: [], label: note.title || t.untitled });
   };
 
@@ -2842,8 +2879,7 @@ export default function App() {
         },
       ]
     : [
-        { id: "ctx-new", label: t.newNote, accelerator: "Ctrl+N", run: () => void createNote() },
-        { kind: "separator" },
+        // Solo azioni sulla nota toccata: creare una nota non c'entra.
         ...noteItems(menuContext).slice(0, -4),
         {
           kind: "submenu",
@@ -3147,14 +3183,16 @@ export default function App() {
           >
             <Icon name="search" size={21} />
           </button>
-          <button
-            aria-label={t.newNote}
-            className="mobile-bar-button"
-            onClick={() => void createNote()}
-            type="button"
-          >
-            <Icon name="note-plus" size={22} />
-          </button>
+          {mobileEditorOpen && workspace === "notes" && activeNote && (
+            <button
+              aria-label={t.newNote}
+              className="mobile-bar-button"
+              onClick={() => void createNote()}
+              type="button"
+            >
+              <Icon name="note-plus" size={22} />
+            </button>
+          )}
         </header>
       )}
       {isMobile && error && !(mobileEditorOpen && workspace === "notes" && activeNote) && (
@@ -3728,6 +3766,8 @@ export default function App() {
           onOpenReminders={() => void openWorkspace("reminders")}
           onOpenShortcuts={() => void changeView({ kind: "pinned" })}
           onOpenTasks={() => void openWorkspace("tasks")}
+          onRecord={() => void openRecorder()}
+          onWebPage={() => void createNoteFromWebPage()}
           refreshKey={plannerVersion + noteListVersion}
           reminders={reminders}
         />
@@ -4434,6 +4474,25 @@ export default function App() {
           />
         )}
     </div>
+      {isMobile && !(mobileEditorOpen && workspace === "notes" && activeNote) && (
+        <MobileTabBar
+          onCreate={(event) =>
+            openContextMenu(event, t.mobileCreate, [
+              { id: "create-note", label: t.newNote, run: () => void createNote() },
+              { id: "create-task", label: t.newTaskAction, run: () => void startNewTask() },
+              { id: "create-event", label: t.newEvent, run: () => void startNewEvent() },
+              separator,
+              { id: "create-recording", label: t.menuRecordMeeting, run: () => void openRecorder() },
+              { id: "create-web", label: t.mobileCreateFromWeb, run: () => void createNoteFromWebPage() },
+              { id: "create-template", label: t.menuNewFromTemplate, run: () => void openWorkspace("templates") },
+              separator,
+              { id: "create-notebook", label: t.mobileCreateNotebook, run: () => createNotebook() },
+            ])
+          }
+          onOpen={(place) => void openWorkspace(place)}
+          workspace={workspace}
+        />
+      )}
       <McpRequests
         beforeApprove={beforeMcpApproval}
         onDecided={(request, approved) => void afterMcpDecision(request, approved)}
@@ -4564,6 +4623,9 @@ export default function App() {
       <EncryptedTextHost flush={() => flushDraft(activeNoteRef.current)} noteId={activeNote?.id ?? null} />
       {isShortcutsOpen && <ShortcutsDialog menus={menus} onClose={() => setIsShortcutsOpen(false)} />}
       {isAboutOpen && <AboutDialog onClose={() => setIsAboutOpen(false)} />}
+      {whatsNew && (
+        <WhatsNewDialog currentVersion={whatsNew.currentVersion} onClose={closeWhatsNew} releases={whatsNew.releases} />
+      )}
       {isNoteInfoOpen && activeNote && (
         <NoteInfoDialog
           noteId={activeNote.id}

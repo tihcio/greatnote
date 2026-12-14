@@ -415,6 +415,20 @@ export interface NoteInfo {
   revision_count: number;
 }
 
+/** Versione del changelog incluso nell'app. */
+export interface Release {
+  version: string;
+  /** `AAAA-MM-GG`, o vuoto. */
+  date: string;
+  /** Note in Markdown. */
+  notes: string;
+}
+
+export interface WhatsNew {
+  current_version: string;
+  releases: Release[];
+}
+
 export interface AppInfo {
   version: string;
   schema_version: number;

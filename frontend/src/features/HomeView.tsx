@@ -2,6 +2,9 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import { isMobile } from "../app/platform";
+import CaptureArt from "./CaptureArt";
+import type { CaptureArtKind } from "./CaptureArt";
 import { addDays, formatDay, formatTime, localDay, toIsoDate } from "../lib/dates";
 import { errorMessage, formatDate } from "../lib/format";
 import type { CalendarEvent, Note, Reminder, SearchResult, Task, TaskCounts } from "../types";
@@ -20,6 +23,64 @@ interface HomeViewProps {
   onOpenCalendar: () => void;
   onOpenReminders: () => void;
   onOpenShortcuts: () => void;
+  /** Azioni della home su mobile. */
+  onRecord?: () => void;
+  onWebPage?: () => void;
+}
+
+/**
+ * Home su mobile: il riepilogo di oggi e il riquadro «Cattura», un campo
+ * che crea una nota con le altre creazioni rapide sotto.
+ */
+function MobileHomeActions(props: HomeViewProps & { firedReminders: number }) {
+  const { counts } = props;
+  const summary: { label: string; value: number; tone: string; run: () => void }[] = [
+    { label: t.taskViewToday, value: counts?.today ?? 0, tone: "today", run: props.onOpenTasks },
+    { label: t.taskViewOverdue, value: counts?.overdue ?? 0, tone: "overdue", run: props.onOpenTasks },
+    { label: t.remindersNav, value: props.firedReminders, tone: "reminders", run: props.onOpenReminders },
+  ];
+  const quick: { art: CaptureArtKind; label: string; run?: () => void }[] = [
+    { art: "task", label: t.homeQuickTask, run: props.onCreateTask },
+    { art: "record", label: t.homeQuickRecord, run: props.onRecord },
+    { art: "event", label: t.homeQuickEvent, run: props.onCreateEvent },
+    { art: "web", label: t.homeQuickWebPage, run: props.onWebPage },
+  ];
+  return (
+    <div className="home-mobile-actions">
+      <div aria-label={t.homeTodaySummary} className="home-today" role="group">
+        {summary.map((item) => (
+          <button
+            className={`home-today-item ${item.tone}${item.tone !== "today" && item.value > 0 ? " alert" : ""}`}
+            key={item.tone}
+            onClick={item.run}
+            type="button"
+          >
+            <strong>{item.value}</strong>
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
+      <section aria-label={t.homeCapture} className="home-capture">
+        <button className="home-capture-field" onClick={props.onCreateNote} type="button">
+          <span className="home-capture-text">
+            <strong>{t.homeCaptureTitle}</strong>
+            <span>{t.homeCapturePlaceholder}</span>
+          </span>
+          <CaptureArt kind="idea" />
+        </button>
+        <div className="home-capture-actions">
+          {quick
+            .filter((action) => action.run)
+            .map((action) => (
+              <button className="home-capture-action" key={action.label} onClick={action.run} type="button">
+                <CaptureArt kind={action.art} />
+                <span>{action.label}</span>
+              </button>
+            ))}
+        </div>
+      </section>
+    </div>
+  );
 }
 
 function plainPreview(note: Note): string {
@@ -44,8 +105,8 @@ export default function HomeView(props: HomeViewProps) {
 
   useEffect(() => {
     const search = (scope: string, limit: number) =>
-      invoke<SearchResult[]>("search_notes", { query: "", scope, scopeId: null, limit, offset: 0 }).then(
-        (results) => results.map((result) => result.note),
+      invoke<SearchResult[]>("search_notes", { query: "", scope, scopeId: null, limit, offset: 0 }).then((results) =>
+        results.map((result) => result.note),
       );
     void Promise.all([
       search("recent", 8),
@@ -70,22 +131,26 @@ export default function HomeView(props: HomeViewProps) {
 
   return (
     <section className="workspace-panel home-panel" aria-labelledby="home-title">
-      <header className="workspace-header">
+      <header className="workspace-header home-header">
         <div>
           <div className="eyebrow">{formatDay(today, { year: "numeric", weekday: "long" })}</div>
           <h1 id="home-title">{greeting}</h1>
         </div>
-        <div className="calendar-controls">
-          <button className="subtle-action primary-action" onClick={props.onCreateNote} type="button">
-            ＋ {t.newNote}
-          </button>
-          <button className="subtle-action" onClick={props.onCreateTask} type="button">
-            ✓ {t.newTaskAction}
-          </button>
-          <button className="subtle-action" onClick={props.onCreateEvent} type="button">
-            ▦ {t.newEvent}
-          </button>
-        </div>
+        {isMobile ? (
+          <MobileHomeActions {...props} firedReminders={fired.length} />
+        ) : (
+          <div className="calendar-controls">
+            <button className="subtle-action primary-action" onClick={props.onCreateNote} type="button">
+              ＋ {t.newNote}
+            </button>
+            <button className="subtle-action" onClick={props.onCreateTask} type="button">
+              ✓ {t.newTaskAction}
+            </button>
+            <button className="subtle-action" onClick={props.onCreateEvent} type="button">
+              ▦ {t.newEvent}
+            </button>
+          </div>
+        )}
       </header>
       <div className="workspace-scroll home-grid">
         {error && (

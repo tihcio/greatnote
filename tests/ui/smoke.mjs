@@ -1629,6 +1629,39 @@ try {
     const answers = await page.$$eval(".ai-answer .ai-citation", (items) => items.length);
     if (answers < 2) throw new Error(`risposte: ${answers}`);
   });
+  await step("aiuto-novita-della-versione", async () => {
+    await page.keyboard.press("Escape");
+    await clickText(".menu-bar-item", "Aiuto");
+    await clickText(".menu-item", "Novità della versione");
+    await expectVisible(".whats-new-dialog");
+    // La versione più recente è aperta, le precedenti comprimibili.
+    const open = await countAll(".whats-new-dialog section.release-section > h3");
+    const closed = await countAll(".whats-new-dialog details.release-section");
+    if (open !== 1 || closed !== 2) throw new Error(`aperte ${open}, comprimibili ${closed}`);
+    await expectVisible(".whats-new-dialog .release-notes strong");
+    await page.screenshot({ path: `${output}/novita-della-versione-aperto.png` });
+    await clickText(".whats-new-dialog .dialog-submit-button", "Chiudi");
+    if (await page.$(".whats-new-dialog")) throw new Error("dialog non chiuso");
+  });
+  await step("novita-dopo-aggiornamento", async () => {
+    await page.evaluate(() => sessionStorage.setItem("harness.whatsNew", "1"));
+    await page.reload({ waitUntil: "load" });
+    await pause(2000);
+    await expectVisible(".whats-new-dialog");
+    const text = await page.$eval(".whats-new-dialog", (element) => element.textContent ?? "");
+    if (!text.includes("versione 0.2.0")) throw new Error(`avviso mancante: ${text}`);
+    // Tutte le versioni nuove sono aperte.
+    if ((await countAll(".whats-new-dialog section.release-section > h3")) !== 2) throw new Error("versioni nuove non aperte");
+    await page.screenshot({ path: `${output}/novita-dopo-aggiornamento-aperto.png` });
+    await page.keyboard.press("Escape");
+    await pause(300);
+    const log = await page.evaluate(() => window.__SMOKE_LOG__.join("\n"));
+    if (!log.includes("whats_new_seen")) throw new Error("novità non segnate come viste");
+    // Al riavvio successivo non si riaprono.
+    await page.reload({ waitUntil: "load" });
+    await pause(2000);
+    if (await page.$(".whats-new-dialog")) throw new Error("novità riaperte");
+  });
   await step("finestra-nota", async () => {
     await page.keyboard.press("Escape");
     await page.goto(`${harness}#note=11111111-1111-4111-8111-111111111111`, { waitUntil: "load" });
