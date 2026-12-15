@@ -85,8 +85,5 @@ jobs:
 
       - name: Pack a test MSIX
         shell: pwsh
+        # Identità segnaposto: si verifica il manifest, non l'invio allo Store.
         run: ./scripts/build-msix.ps1 -ExePath "$env:WINDIR\System32\notepad.exe" -OutDir "$env:RUNNER_TEMP\msix"
-        env:
-          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
-          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}

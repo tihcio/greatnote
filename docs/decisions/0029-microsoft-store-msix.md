@@ -34,9 +34,11 @@ accanto agli installer di GitHub.
   `desktop6:FileSystemWriteVirtualization` per Windows 10). Così le note
   sono le stesse dell'installazione da GitHub e restano dopo la
   disinstallazione, come richiesto dalla specifica (sezione 18).
-- L'identità del prodotto assegnata da Partner Center
-  (`TizianoAngeli.Greatnote`, Store ID 9P7KJXLWGP5P) è scritta in
-  `scripts/build-msix.ps1`: non è un segreto e non cambia.
+- L'identità del prodotto assegnata da Partner Center (Store ID
+  9P7KJXLWGP5P) non è nel repository: `scripts/build-msix.ps1 -Store` la
+  legge dalle variabili d'ambiente, che nella CI vengono dai secret del
+  repository. Senza `-Store` usa un'identità segnaposto, sufficiente per
+  verificare il pacchetto.
 - Il caricamento su Partner Center è manuale: niente credenziali dello
   Store nel CI.
 

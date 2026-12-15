@@ -9,8 +9,13 @@
 # con un certificato autofirmato da rendere attendibile a mano.
 #
 # Uso (dopo `npx tauri build`):
-#   ./scripts/build-msix.ps1
-# L'identità del prodotto nello Store è indicata più sotto.
+#   ./scripts/build-msix.ps1          pacchetto di prova (identità segnaposto)
+#   ./scripts/build-msix.ps1 -Store   pacchetto per Partner Center
+#
+# L'identità del prodotto assegnata da Partner Center non è nel repository:
+# arriva dalle variabili d'ambiente MSIX_IDENTITY_NAME, MSIX_PUBLISHER e
+# MSIX_PUBLISHER_DISPLAY_NAME (nella CI, dai secret omonimi del repository).
+# Vedi docs/MICROSOFT_STORE.md.
 param(
     [string]$ExePath = "target/release/greatnote-desktop.exe",
     [string]$LlamaDir = "src-tauri/resources/llama",
@@ -20,7 +25,9 @@ param(
     [string]$Publisher = $env:MSIX_PUBLISHER,
     [string]$PublisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME,
     [string]$Version = "",
-    [switch]$TestCertificate
+    [switch]$TestCertificate,
+    # Pacchetto da caricare nello Store: l'identità vera è obbligatoria.
+    [switch]$Store
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,11 +35,22 @@ $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 # Identità assegnata da Partner Center (Gestione prodotto > Identità
-# prodotto; Store ID 9P7KJXLWGP5P). Non è un segreto; le variabili
-# d'ambiente servono solo a sovrascriverla.
-if (-not $IdentityName) { $IdentityName = "TizianoAngeli.Greatnote" }
-if (-not $Publisher) { $Publisher = "CN=F1EEA09B-E60D-40CC-8D0B-AF312F4E74C3" }
-if (-not $PublisherDisplayName) { $PublisherDisplayName = "TizianoAngeli" }
+# prodotto). Senza, il pacchetto di prova usa valori segnaposto, che Partner
+# Center rifiuterebbe; con -Store mancare un valore è un errore.
+$missing = @(
+    @("MSIX_IDENTITY_NAME", $IdentityName),
+    @("MSIX_PUBLISHER", $Publisher),
+    @("MSIX_PUBLISHER_DISPLAY_NAME", $PublisherDisplayName)
+) | Where-Object { -not $_[1] } | ForEach-Object { $_[0] }
+if ($missing) {
+    if ($Store) {
+        throw "Identità dello Store mancante: imposta $($missing -join ', ') (docs/MICROSOFT_STORE.md)."
+    }
+    Write-Warning "Identità dello Store non impostata: pacchetto di prova con valori segnaposto."
+    if (-not $IdentityName) { $IdentityName = "Greatnote.Dev" }
+    if (-not $Publisher) { $Publisher = "CN=Greatnote Dev" }
+    if (-not $PublisherDisplayName) { $PublisherDisplayName = "Greatnote" }
+}
 if (-not $Version) {
     $appVersion = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
     # Lo Store richiede quattro numeri con l'ultimo a 0.
@@ -107,7 +125,8 @@ try {
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $package = Join-Path (Resolve-Path $OutDir) ("Greatnote_" + $Version + "_x64.msix")
     Invoke-Tool $makeappx @("pack", "/d", $stage, "/p", $package, "/o", "/h", "SHA256")
-    Write-Host "Creato $package ($IdentityName, $Publisher)."
+    # L'identità non finisce nel log (pubblico nella CI).
+    Write-Host "Creato $package."
 
     if ($TestCertificate) {
         # Solo per prove locali: il certificato va aggiunto a "Persone

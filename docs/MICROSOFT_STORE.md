@@ -59,19 +59,21 @@ ripristinarlo in quella dello Store.
 2. **Partner Center › App e giochi › Nuovo prodotto › App MSIX o PWA**:
    prenota il nome. Fatto: «Greatnote», Store ID `9P7KJXLWGP5P`,
    <https://apps.microsoft.com/detail/9P7KJXLWGP5P>.
-3. **Gestione prodotto › Identità prodotto**: i tre valori sono già in
-   `scripts/build-msix.ps1`:
+3. **Gestione prodotto › Identità prodotto**: Partner Center mostra tre
+   valori, che il pacchetto deve contenere esattamente (con valori diversi
+   rifiuta il caricamento). Non sono nel repository: vanno inseriti come
+   **secret** in GitHub, *Settings › Secrets and variables › Actions ›
+   Secrets*, così nei log pubblici restano mascherati:
 
-   | Partner Center | Valore |
-   |---|---|
-   | `Package/Identity/Name` | `TizianoAngeli.Greatnote` |
-   | `Package/Identity/Publisher` | `CN=F1EEA09B-E60D-40CC-8D0B-AF312F4E74C3` |
-   | `Package/Properties/PublisherDisplayName` | `TizianoAngeli` |
+   | Partner Center | Secret | Esempio di formato |
+   |---|---|---|
+   | `Package/Identity/Name` | `MSIX_IDENTITY_NAME` | `Editore.Greatnote` |
+   | `Package/Identity/Publisher` | `MSIX_PUBLISHER` | `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` |
+   | `Package/Properties/PublisherDisplayName` | `MSIX_PUBLISHER_DISPLAY_NAME` | `Editore` |
 
-   Non sono segreti, ma il pacchetto deve contenerli esattamente: con
-   valori diversi Partner Center rifiuta il caricamento. Le variabili
-   d'ambiente `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` e
-   `MSIX_PUBLISHER_DISPLAY_NAME` li sovrascrivono, se mai servisse.
+   Per creare il pacchetto in locale, imposta le tre variabili d'ambiente
+   omonime e usa `./scripts/build-msix.ps1 -Store`. Senza `-Store` lo script
+   crea un pacchetto di prova con un'identità segnaposto.
 4. **Crea una release** (tag `vX.Y.Z`) e scarica l'artefatto
    `greatnote-windows-msix` dall'esecuzione del workflow *Installers*.
    La versione del pacchetto è `X.Y.Z.0` e deve crescere a ogni invio.
