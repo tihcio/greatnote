@@ -1199,6 +1199,10 @@ recente e installalo a mano una volta sola:
 `sudo rpm -U --nosignature Greatnote.x86_64.rpm`. Le note non vengono
 toccate e dalla versione successiva l'aggiornamento dall'app funziona.
 
+Su Android dipende da dove hai installato Greatnote: la versione di Google
+Play la aggiorna lo store, quella scaricata da GitHub cerca e propone gli
+aggiornamenti dall'app.
+
 In Impostazioni › Aggiornamenti vedi la versione installata, puoi cercare
 subito gli aggiornamenti o disattivare quelli automatici.
 

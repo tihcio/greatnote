@@ -125,7 +125,10 @@ un account utente di prova o una macchina virtuale.
 
 ### Android (finché non è distribuito: solo per le build di prova)
 
-- [ ] `npx tauri android build --target aarch64 --apk --aab` con
+- [ ] Google Play: caricare solo `Greatnote-GooglePlay.aab` (artefatto
+      `greatnote-android-arm64`), mai un AAB compilato senza
+      `GREATNOTE_ANDROID_STORE=1` (ADR 0043).
+- [ ] `npx tauri android build --target aarch64 --apk` con
       `keystore.properties` o le variabili `GREATNOTE_ANDROID_*`: l'APK
       non deve chiamarsi `-unsigned`; `apksigner verify --print-certs`
       mostra la chiave di rilascio.

@@ -1,6 +1,6 @@
 # Informativa sulla privacy / Privacy policy
 
-Ultimo aggiornamento / Last updated: 10 dicembre 2026 / December 10, 2026
+Ultimo aggiornamento / Last updated: 15 dicembre 2026 / December 15, 2026
 
 [Italiano](#italiano) · [English](#english)
 
@@ -10,8 +10,8 @@ Ultimo aggiornamento / Last updated: 10 dicembre 2026 / December 10, 2026
 
 Greatnote è un'applicazione open source (GPL-3.0) per note, attività e
 calendario che funziona sul tuo dispositivo. Questa informativa vale per
-tutte le versioni: Microsoft Store, installer di GitHub, pacchetti Linux e
-Android.
+tutte le versioni: Microsoft Store, Google Play, installer di GitHub,
+pacchetti Linux e Android.
 
 ### Dati che restano sul dispositivo
 
@@ -33,8 +33,8 @@ telemetria** e **non contiene pubblicità**.
   l'app scarica periodicamente un piccolo file da github.com per sapere se
   esiste una nuova versione. GitHub riceve l'indirizzo IP e la versione
   installata, nessun dato delle note. Si disattiva in Impostazioni ›
-  Aggiornamenti. La versione del Microsoft Store non fa questo controllo:
-  gli aggiornamenti li gestisce lo Store.
+  Aggiornamenti. Le versioni del Microsoft Store e di Google Play non fanno
+  questo controllo: gli aggiornamenti li gestisce lo store.
 - **Controllo dei modelli AI** (tutte le versioni per computer, solo se usi
   il motore AI integrato e hai scaricato dei modelli): al più una volta al
   giorno l'app chiede a huggingface.co se ne esiste una versione nuova.
@@ -73,9 +73,10 @@ dispositivo che lo avviano, e solo se lo abiliti nelle impostazioni.
 ### Conservazione e cancellazione
 
 I dati restano finché non li elimini dall'app o non cancelli la cartella
-dati. Disinstallare l'app non cancella le note, per evitare perdite
-involontarie: per rimuovere tutto elimina anche le cartelle indicate
-sopra. Puoi scollegare in ogni momento i servizi esterni dalle
+dati. Su Windows e Linux disinstallare l'app non cancella le note, per
+evitare perdite involontarie: per rimuovere tutto elimina anche le cartelle
+indicate sopra. **Su Android disinstallare l'app cancella anche le note**:
+prima crea un backup e salvalo fuori dall'app. Puoi scollegare in ogni momento i servizi esterni dalle
 impostazioni, che eliminano anche le relative credenziali.
 
 ### Minori
@@ -97,7 +98,8 @@ la data di aggiornamento. La cronologia completa è nel repository.
 
 Greatnote is an open-source (GPL-3.0) notes, tasks and calendar
 application that runs on your device. This policy applies to every
-edition: Microsoft Store, GitHub installers, Linux packages and Android.
+edition: Microsoft Store, Google Play, GitHub installers, Linux packages and
+Android.
 
 ### Data that stays on your device
 
@@ -117,8 +119,8 @@ telemetry** and contains **no advertising**.
 - **Update check** (GitHub editions only): the app periodically downloads
   a small file from github.com to learn whether a new version exists.
   GitHub receives your IP address and the installed version, no note data.
-  It can be turned off in Settings › Updates. The Microsoft Store edition
-  does not perform this check: the Store handles updates.
+  It can be turned off in Settings › Updates. The Microsoft Store and
+  Google Play editions do not perform this check: the store handles updates.
 - **AI model check** (all desktop editions, only if you use the built-in AI
   engine and have downloaded models): at most once a day the app asks
   huggingface.co whether a newer version exists. Hugging Face receives your
@@ -157,8 +159,10 @@ start it, and only if you enable it in the settings.
 ### Retention and deletion
 
 Data stays until you delete it in the app or remove the data folder.
-Uninstalling the app does not delete your notes, to avoid accidental loss:
-to remove everything, also delete the folders listed above. You can
+On Windows and Linux, uninstalling the app does not delete your notes, to
+avoid accidental loss: to remove everything, also delete the folders listed
+above. **On Android, uninstalling the app also deletes your notes**: create a
+backup and save it outside the app first. You can
 disconnect external services at any time in the settings, which also
 deletes their credentials.
 

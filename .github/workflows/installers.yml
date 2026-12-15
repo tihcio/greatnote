@@ -215,15 +215,15 @@ jobs:
 
       # Pacchetto MSIX per il Microsoft Store (ADR 0029), solo come
       # artefatto: si carica a mano in Partner Center, che lo firma dopo la
-      # certificazione. L'identità del prodotto è in scripts/build-msix.ps1;
-      # le variabili del repository, se presenti, la sovrascrivono.
+      # certificazione. L'identità del prodotto arriva dai secret del
+      # repository (mascherati nei log); senza, il passo fallisce.
       - name: Build MSIX package for the Microsoft Store
         shell: pwsh
-        run: ./scripts/build-msix.ps1
+        run: ./scripts/build-msix.ps1 -Store
         env:
-          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
-          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
 
       - name: Upload MSIX package
         uses: actions/upload-artifact@v4
@@ -413,19 +413,39 @@ jobs:
             echo "::warning::GREATNOTE_ANDROID_KEYSTORE_BASE64 non configurato: APK e AAB non firmati."
           fi
 
-      - name: Build APK and AAB
-        run: npx tauri android build --target aarch64 --apk --aab
+      - name: Build APK
+        run: npx tauri android build --target aarch64 --apk
         env:
           GREATNOTE_DROPBOX_APP_KEY: ${{ secrets.GREATNOTE_DROPBOX_APP_KEY }}
           GREATNOTE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEYSTORE_PASSWORD }}
           GREATNOTE_ANDROID_KEY_ALIAS: ${{ secrets.GREATNOTE_ANDROID_KEY_ALIAS }}
           GREATNOTE_ANDROID_KEY_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEY_PASSWORD }}
 
+      # AAB da caricare in Google Play: senza aggiornamenti dall'app e senza
+      # i permessi che Play non ammette (ADR 0043).
+      - name: Build AAB for Google Play
+        run: npx tauri android build --target aarch64 --aab
+        env:
+          GREATNOTE_ANDROID_STORE: "1"
+          GREATNOTE_DROPBOX_APP_KEY: ${{ secrets.GREATNOTE_DROPBOX_APP_KEY }}
+          GREATNOTE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEYSTORE_PASSWORD }}
+          GREATNOTE_ANDROID_KEY_ALIAS: ${{ secrets.GREATNOTE_ANDROID_KEY_ALIAS }}
+          GREATNOTE_ANDROID_KEY_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEY_PASSWORD }}
+
+      - name: Check the Google Play manifest
+        run: |
+          manifest=src-tauri/gen/android/app/build/intermediates/merged_manifest/universalRelease/processUniversalReleaseMainManifest/AndroidManifest.xml
+          test -f "$manifest"
+          if grep -E 'REQUEST_INSTALL_PACKAGES|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "$manifest"; then
+            echo "::error::Il pacchetto per Google Play contiene permessi non ammessi."
+            exit 1
+          fi
+
       - name: Collect packages
         run: |
           mkdir -p android-packages
           cp src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk android-packages/
-          cp src-tauri/gen/android/app/build/outputs/bundle/universalRelease/*.aab android-packages/
+          cp src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab android-packages/Greatnote-GooglePlay.aab
           rm -f "$RUNNER_TEMP/greatnote-release.jks"
           ls -l android-packages
 

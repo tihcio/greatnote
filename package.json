@@ -13,6 +13,7 @@
     "test:ui": "node tests/ui/smoke.mjs",
     "ui:screens": "node tests/ui/screens.mjs",
     "ui:screens:mobile": "node tests/ui/mobile-screens.mjs",
+    "ui:play-store": "node tests/ui/play-store-images.mjs",
     "test:ui:mobile-targets": "node tests/ui/mobile-targets.mjs"
   },
   "dependencies": {

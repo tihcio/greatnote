@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Permessi della sola versione distribuita con l'APK di GitHub, uniti al
+     manifest principale da app/build.gradle.kts. Con GREATNOTE_ANDROID_STORE=1
+     (build per Google Play) questo file non viene usato (ADR 0043). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Aggiornamenti dall'app (update_commands_mobile.rs): apre
+         l'installatore di sistema con l'APK della release. Android chiede
+         all'utente di consentirlo la prima volta. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Promemoria (reminder_alarms.rs): su alcuni telefoni (vivo, Xiaomi,
+         Oppo…) un'app non esente dall'ottimizzazione della batteria viene
+         congelata alla chiusura e il sistema cancella le sue notifiche
+         programmate. Serve a mostrare la richiesta di sistema per
+         l'esenzione; l'utente decide e può revocarla. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+</manifest>

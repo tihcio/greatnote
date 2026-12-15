@@ -10,7 +10,9 @@
 //! firmato con la stessa chiave dell'app installata.
 //!
 //! Le build di debug non si aggiornano (sarebbero sostituite da una build
-//! firmata con un'altra chiave, che Android rifiuta comunque). Su iOS gli
+//! firmata con un'altra chiave, che Android rifiuta comunque). Nemmeno la
+//! versione di Google Play (`cfg(play_store)`, ADR 0043) controlla o scarica
+//! aggiornamenti: li gestisce lo store. Su iOS gli
 //! aggiornamenti passano dall'App Store: i comandi rispondono «non
 //! disponibile».
 
@@ -110,11 +112,16 @@ impl UpdateState {
 }
 
 fn supported() -> bool {
-    cfg!(target_os = "android") && !cfg!(debug_assertions)
+    cfg!(target_os = "android") && !cfg!(debug_assertions) && !cfg!(play_store)
 }
 
 fn not_available() -> String {
-    if cfg!(target_os = "android") {
+    if cfg!(play_store) {
+        greatnote_core::tr!(
+            "Gli aggiornamenti arrivano da Google Play",
+            "Updates come from Google Play"
+        )
+    } else if cfg!(target_os = "android") {
         greatnote_core::tr!(
             "Gli aggiornamenti non sono disponibili nella versione di sviluppo",
             "Updates are not available in the development version"
@@ -144,9 +151,9 @@ fn status(app: &AppHandle) -> UpdateStatus {
     UpdateStatus {
         current_version: current_version(app),
         supported: supported(),
-        // Su Android l'app si aggiorna da sé con l'APK della release; con una
-        // versione distribuita da Google Play sarebbe lo store a farlo.
-        managed_by_store: false,
+        // L'APK della release si aggiorna da sé; la versione di Google Play
+        // la aggiorna lo store.
+        managed_by_store: cfg!(play_store),
         auto_update: auto_update(app),
         installs_on_exit: false,
         last_check_at: inner.last_check_at.clone(),

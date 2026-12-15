@@ -41,6 +41,10 @@ val releaseKeyPassword = signingValue("keyPassword", "GREATNOTE_ANDROID_KEY_PASS
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { it != null }
 
+// Build per Google Play (ADR 0043): senza aggiornamenti dall'app e senza i
+// permessi che Play non ammette. src-tauri/build.rs legge la stessa variabile.
+val playStore = System.getenv("GREATNOTE_ANDROID_STORE") == "1"
+
 android {
     compileSdk = 37
     // Stesso NDK usato per compilare il codice Rust. Senza, Gradle cerca la
@@ -92,6 +96,11 @@ android {
                   exclude("build/**")
                 }.files.toTypedArray()
             )
+        }
+    }
+    if (!playStore) {
+        listOf("debug", "release").forEach { type ->
+            sourceSets.getByName(type).manifest.srcFile("src/github/AndroidManifest.xml")
         }
     }
     compileOptions {

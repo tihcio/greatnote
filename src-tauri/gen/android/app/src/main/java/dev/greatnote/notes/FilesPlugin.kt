@@ -1,8 +1,10 @@
 package dev.greatnote.notes
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -167,11 +169,26 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
   /**
    * Mostra la richiesta di sistema «Consentire a Greatnote di funzionare
    * sempre in background?». L'utente può annullare o revocarla dalle
-   * impostazioni della batteria.
+   * impostazioni della batteria. La versione di Google Play non ha il
+   * permesso per la richiesta diretta (ADR 0043), che Android ignorerebbe
+   * senza errori: apre le informazioni dell'app, da cui l'utente sceglie
+   * «Batteria › Senza limitazioni».
    */
   @Command
   fun requestBackground(invoke: Invoke) {
     try {
+      if (activity.checkSelfPermission(Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+      ) {
+        activity.startActivity(
+          Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${activity.packageName}"),
+          ),
+        )
+        invoke.resolve()
+        return
+      }
       val intent = Intent(
         Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
         Uri.parse("package:${activity.packageName}"),

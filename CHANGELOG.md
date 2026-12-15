@@ -4,6 +4,16 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+### Aggiunto
+
+- Android: versione per Google Play, che riceve gli aggiornamenti dallo
+  store. L'APK di GitHub continua ad aggiornarsi dall'app (ADR 0043).
+
+### Corretto
+
+- Android: nella vista Giorno del calendario la data di oggi non esce più
+  dall'etichetta verde.
+
 ## 0.2.28 — 2026-12-14
 
 ### Aggiunto

@@ -9,6 +9,16 @@ fn main() {
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
+    // Build Android per Google Play (ADR 0043): niente aggiornamenti
+    // dall'app. La stessa variabile toglie i permessi in
+    // gen/android/app/build.gradle.kts.
+    println!("cargo:rerun-if-env-changed=GREATNOTE_ANDROID_STORE");
+    println!("cargo:rustc-check-cfg=cfg(play_store)");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android")
+        && std::env::var("GREATNOTE_ANDROID_STORE").as_deref() == Ok("1")
+    {
+        println!("cargo:rustc-cfg=play_store");
+    }
     // Su Linux tauri.linux.conf.json include il motore llama.cpp, preparato
     // da scripts/fetch-llama.sh prima di `tauri build`/`tauri dev`. Per le
     // compilazioni che non lo scaricano (cargo check/clippy/test, CI) basta

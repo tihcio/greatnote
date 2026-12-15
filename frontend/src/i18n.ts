@@ -508,6 +508,8 @@ const messages = {
     backgroundRestricted:
       "Android può bloccare i promemoria quando chiudi Greatnote: su alcuni telefoni (vivo, Xiaomi, Oppo…) le notifiche programmate vengono cancellate. Consenti a Greatnote di restare attiva in background.",
     backgroundAllow: "Consenti in background",
+    backgroundStoreHint: "Nella schermata che si apre scegli Batteria, poi «Senza limitazioni».",
+    backgroundOpenSettings: "Apri impostazioni",
     notificationsBlocked:
       "Le notifiche sono bloccate nelle impostazioni di Android: attivale da Impostazioni › App › Greatnote › Notifiche.",
     firedReminders: "Da gestire",
@@ -844,6 +846,7 @@ const messages = {
     updateDevBuild:
       "Gli aggiornamenti automatici non sono disponibili nella versione di sviluppo: aggiorna dal repository.",
     updateStore: "Installata dal Microsoft Store: gli aggiornamenti arrivano dallo Store.",
+    updatePlayStore: "Installata da Google Play: gli aggiornamenti arrivano dallo store.",
     updateIdle: "Nessun controllo ancora eseguito.",
     updateChecking: "Ricerca di aggiornamenti…",
     updateUpToDate: "Greatnote è aggiornato.",
@@ -2185,6 +2188,8 @@ const messages = {
     backgroundRestricted:
       "Android may block reminders when you close Greatnote: on some phones (vivo, Xiaomi, Oppo…) scheduled notifications are cancelled. Allow Greatnote to stay active in the background.",
     backgroundAllow: "Allow in background",
+    backgroundStoreHint: "On the screen that opens, choose Battery, then “Unrestricted”.",
+    backgroundOpenSettings: "Open settings",
     notificationsBlocked:
       "Notifications are blocked in Android settings: turn them on in Settings › Apps › Greatnote › Notifications.",
     firedReminders: "Needs attention",
@@ -2519,6 +2524,7 @@ const messages = {
     updateCurrentVersion: (version: string) => `Installed version: ${version}`,
     updateDevBuild: "Automatic updates are not available in the development build: update from the repository.",
     updateStore: "Installed from the Microsoft Store: updates come from the Store.",
+    updatePlayStore: "Installed from Google Play: updates come from the store.",
     updateIdle: "No check yet.",
     updateChecking: "Checking for updates…",
     updateUpToDate: "Greatnote is up to date.",

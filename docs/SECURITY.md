@@ -524,6 +524,8 @@ ADR 0035.
   l'utente, che può revocarla dalle impostazioni della batteria; Google
   Play limita questo permesso alle app che ne hanno bisogno per la loro
   funzione principale.
+- **Android, versione di Google Play:** nessuno dei due permessi precedenti
+  e nessun controllo o download di aggiornamenti (ADR 0043).
 
 ## Modalità in background (desktop)
 

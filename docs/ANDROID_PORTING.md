@@ -531,8 +531,10 @@ Fatto (2026-11-16):
 Comandi:
 
 ```sh
-# APK di rilascio per telefoni arm64 e AAB per Play
-npx tauri android build --target aarch64 --apk --aab
+# APK di rilascio per telefoni arm64 (GitHub)
+npx tauri android build --target aarch64 --apk
+# AAB per Google Play (ADR 0043)
+GREATNOTE_ANDROID_STORE=1 npx tauri android build --target aarch64 --aab
 # APK: src-tauri/gen/android/app/build/outputs/apk/universal/release/
 # AAB: src-tauri/gen/android/app/build/outputs/bundle/universalRelease/
 
@@ -572,8 +574,9 @@ Aggiornamenti dall'app (2026-11-18):
   all'impostazione «Installa app sconosciute» per Greatnote.
 - Le build di debug non si aggiornano.
 - **Non provato su un telefono**: serve una release pubblicata con l'APK.
-- Con Google Play questa funzione va tolta: Play non ammette
-  `REQUEST_INSTALL_PACKAGES` per aggiornare l'app fuori dallo store.
+- La versione per Google Play (`GREATNOTE_ANDROID_STORE=1`, ADR 0043) non
+  ha questa funzione né i permessi `REQUEST_INSTALL_PACKAGES` e
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 
 Non fatto:
 

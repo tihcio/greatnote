@@ -1671,6 +1671,14 @@
   background: var(--hover);
 }
 
+/* Giorno: una sola colonna, il nome del giorno sta su una riga. */
+:root[data-platform="mobile"] .time-grid:not(.overview) .time-grid-day-name {
+  min-height: 0;
+  padding: 5px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* Giorno: eventi dell'intera giornata alti come le altre righe toccabili. */
 :root[data-platform="mobile"] .time-grid:not(.overview) .time-grid-all-day-cell .calendar-item {
   min-height: 44px;
