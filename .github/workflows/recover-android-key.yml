@@ -1,0 +1,58 @@
+name: Recover Android key password
+
+# Temporaneo, da eliminare dopo l'uso. Restituisce all'editore le password
+# della chiave di firma Android cifrate con una chiave pubblica: si leggono
+# solo con la chiave privata, che non è nel repository. Solo avvio manuale.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  recover:
+    if: ${{ github.actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Encrypt the passwords
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GREATNOTE_ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.GREATNOTE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEY_PASSWORD }}
+          PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEArUEDwTm9HvsogvFLak7/
+            KRvervkXRQtconL4+KGU/UxA9y5BTB6s5Jjz3GmEM4xOKt8r7FnASxP1qs5fyF0r
+            7HuXJ1b6J6VtypjpBIqWj0mMoOb59z4810B+zc3E/iHbcunYjOUx5MmAq3NdjqhD
+            kKyjBo7aKgo7jQEITgmpqpIs9rujzo9Vvh3M8xJZW5QWAkt/9hwQ5FEXFOchSwkJ
+            sK2rY3qEHg7eoH/SOq6pAXZToCBjHj17ack1t2PH+a6AH9XFoxQLRYhKEre7JvqI
+            Wd8NzNw1zKt/pU/smIZN9N2/s4lPYUMrk3EGSj4LoPGQ95AAnOqFlGJIBVysyD87
+            xgTB4EdYi+I/olIPJnjiezTGtrV5eDKAmf3JBGNasz8Mqv5hQzBjzb17GPsxHGwV
+            SzZv3UO0XL1+rnChJBCXpDxr5In3yo/3PrbccRh5ibITd7QBIrTJk47gfG1/gp9u
+            lihADuuV7WuBhFyi5aFLcDfRF4869X3LUnDwh4gzIbg1mX7Rie/OuIzevPx0XETK
+            2usP8wQae3LL/fGxHfIDxoyrTNRnD1dva62aIU+/sp5zmIjV7dV8rYt/NMk5PqGC
+            XAMN5BjSKAj9YXQhnA8HQO3CxEV4kjYOuS3g+jTad1+5jDiqd/PwKPiEagFx4ghC
+            KBxj2ngsdXTy75fWX40huIUCAwEAAQ==
+            -----END PUBLIC KEY-----
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir out
+          printf '%s\n' "$PUBLIC_KEY" > public.pem
+          encrypt() {
+            openssl pkeyutl -encrypt -pubin -inkey public.pem \
+              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "out/$1.enc"
+          }
+          printf '%s' "$STORE_PASSWORD" | encrypt keystore-password
+          printf '%s' "$KEY_PASSWORD" | encrypt key-password
+          printf '%s' "$KEY_ALIAS" | encrypt alias
+          # Impronta del file, per confrontarlo con la copia locale.
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d | sha256sum | cut -d' ' -f1 > out/keystore.sha256
+
+      - name: Upload the encrypted passwords
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-key-recovery
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 1
