@@ -4,6 +4,8 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.29 — 2026-12-15
+
 ### Aggiunto
 
 - Android: versione per Google Play, che riceve gli aggiornamenti dallo
