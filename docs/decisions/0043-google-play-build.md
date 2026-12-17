@@ -26,6 +26,9 @@ di aggiornarsi fuori dallo store e limita entrambi i permessi.
 - **CI:** il job `android` compila l'APK per GitHub e poi
   `Greatnote-GooglePlay.aab`, e si ferma se il manifest dell'AAB contiene
   uno dei due permessi.
+- **Architetture:** l'AAB contiene le librerie arm64 e armv7, perché alcuni
+  telefoni con processore a 64 bit hanno Android a 32 bit. Play consegna a
+  ogni telefono solo la sua. L'APK di GitHub resta solo arm64.
 
 ## Alternative scartate
 

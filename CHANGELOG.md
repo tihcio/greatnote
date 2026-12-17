@@ -4,6 +4,19 @@ Le modifiche rilevanti sono registrate per rilascio.
 
 ## Non rilasciato
 
+## 0.2.30 — 2026-12-17
+
+### Aggiunto
+
+- Android: la versione di Google Play si installa anche sui telefoni con
+  Android a 32 bit, come alcuni Samsung Galaxy A13.
+
+### Sicurezza
+
+- Aggiornati due strumenti usati per compilare l'interfaccia (vite e
+  semver), con vulnerabilità note. Riguardavano solo lo sviluppo, non
+  l'app installata.
+
 ## 0.2.29 — 2026-12-15
 
 ### Aggiunto

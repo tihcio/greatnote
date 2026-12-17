@@ -380,10 +380,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install Rust stable with the Android target
+      - name: Install Rust stable with the Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -422,9 +422,11 @@ jobs:
           GREATNOTE_ANDROID_KEY_PASSWORD: ${{ secrets.GREATNOTE_ANDROID_KEY_PASSWORD }}
 
       # AAB da caricare in Google Play: senza aggiornamenti dall'app e senza
-      # i permessi che Play non ammette (ADR 0043).
+      # i permessi che Play non ammette (ADR 0043). Contiene anche la libreria a
+      # 32 bit: alcuni telefoni (es. Galaxy A13 4G) hanno Android a 32 bit. Play
+      # manda a ogni telefono solo la sua.
       - name: Build AAB for Google Play
-        run: npx tauri android build --target aarch64 --aab
+        run: npx tauri android build --target aarch64 armv7 --aab
         env:
           GREATNOTE_ANDROID_STORE: "1"
           GREATNOTE_DROPBOX_APP_KEY: ${{ secrets.GREATNOTE_DROPBOX_APP_KEY }}
@@ -440,6 +442,16 @@ jobs:
             echo "::error::Il pacchetto per Google Play contiene permessi non ammessi."
             exit 1
           fi
+
+      - name: Check the Google Play architectures
+        run: |
+          bundle=src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
+          for abi in arm64-v8a armeabi-v7a; do
+            if ! unzip -l "$bundle" "base/lib/$abi/libgreatnote_desktop_lib.so" > /dev/null; then
+              echo "::error::Il pacchetto per Google Play non contiene la libreria $abi."
+              exit 1
+            fi
+          done
 
       - name: Collect packages
         run: |

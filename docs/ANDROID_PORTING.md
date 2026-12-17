@@ -582,7 +582,10 @@ Non fatto:
 
 - Chiave di rilascio, account Play, scheda dello store e informativa sulla
   privacy pubblicata: decisioni dell'editore, non prese.
-- Build per `armv7` (telefoni a 32 bit): non provata.
+- Telefoni a 32 bit (`armv7`, es. Samsung Galaxy A13 4G): l'AAB per Google
+  Play contiene anche questa libreria (`--target aarch64 armv7`). Si compila,
+  ma **non è ancora provata su un telefono**. L'APK di GitHub resta solo
+  arm64.
 - Build nella CI: aggiunto il job `android` a
   `.github/workflows/installers.yml` (APK e AAB arm64 come artefatti, mai
   nella release). Firma con i segreti `GREATNOTE_ANDROID_KEYSTORE_BASE64`
